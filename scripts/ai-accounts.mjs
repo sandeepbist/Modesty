@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// Codex reports quota. T3 owns provider registration and thread mutations.
 import { execFile } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { constants, access, readFile, stat } from 'node:fs/promises';
@@ -42,7 +41,6 @@ function visibleProviders(providers, settings, threads) {
     const { shadowHomePath, ...config } = preset.config;
     presets.set(p.instanceId, { email, workspace, group, preset: { ...preset, config } });
   }
-  // Hide an equivalent unused row while keeping every saved provider and its credentials.
   return providers.filter((p, index) => referenced.has(p.instanceId) || !presets.has(p.instanceId) ||
     !providers.some((other, i) => other !== p && (i < index || referenced.has(other.instanceId)) &&
       isDeepStrictEqual(presets.get(p.instanceId), presets.get(other.instanceId))));

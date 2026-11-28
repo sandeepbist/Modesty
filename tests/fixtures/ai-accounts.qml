@@ -5,7 +5,6 @@ import "../../modules/island" as Island
 import qs.services
 import qs.theme
 
-// Run in the isolated compositor created by tests/ai-accounts-ui.py.
 ShellRoot {
     Component.onCompleted: {
         Preferences.set("fontFamily", "SF Compact Rounded");

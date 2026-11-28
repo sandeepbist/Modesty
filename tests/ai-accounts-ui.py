@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Exercise the island accounts panel in a disposable Hyprland window."""
 import json
 import os
 from pathlib import Path

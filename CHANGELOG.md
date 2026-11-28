@@ -7,6 +7,7 @@ Entries are prepared before publishing. GitHub Releases records which versions h
 
 ### Added
 
+- AI Accounts shows Codex quotas and reset times. With T3 Code running, it can add accounts, switch compatible threads, and optionally switch accounts based on quota.
 - The island expands into a dock with workspace controls, media, the clock, active timers, and status.
 - Settings offers a modern lock screen with a translucent clock and animated password dots. The legacy layout remains available.
 - Luma's Analyze Page can send the selected window image and exposed document text to the configured AI provider.
@@ -37,6 +38,7 @@ Entries are prepared before publishing. GitHub Releases records which versions h
 - Installing Python through the bootstrap requires an explicit yes.
 - Web results label Wikipedia only for wikipedia.org and its subdomains.
 - Reload diagnostics show the runtime versions just validated, replacing stale details from an earlier update check.
+- Reload shell can restart the current checkout on newer Hyprland versions when startup checks pass. Automatic updates still require a tested runtime.
 - Calculator queries now wait for their scope bindings to settle before starting work. Closing search cancels queued and running calculations.
 - Notification bursts retain the newest 50 history records after exit animations.
 

@@ -1,20 +1,20 @@
 # Modesty
 
-A Quickshell desktop for Arch Linux and Hyprland. Switch between compact island
-pills and a dock with workspaces, media, and a focus timer. Open the clock,
-control center, app launcher, and Luma from the same shell.
+A Quickshell desktop for Arch Linux and Hyprland. The island expands into a dock
+with workspaces, media, and active timers. Modesty also provides an app launcher,
+wallpaper and theme pickers, and Luma search and assistant.
 
-**[Install](#install) · [Shortcuts](#use) · [Screenshots and demos](#screenshots-and-demos) ·
-[Update](#update) · [Uninstall](#uninstall-and-restore) ·
+**[Install](#install) · [Shortcuts](#shortcuts) · [Screenshots and demos](#screenshots-and-demos) ·
+[AI Accounts](#ai-accounts-in-t3-code) · [Update](#update) · [Uninstall](#uninstall-and-restore) ·
 [Get help](https://github.com/sandeepbist/Modesty/issues/new/choose)**
 
 [![Modesty theme picker with an expanded Alpine Dusk preview and palette swatches](assets/showcase/hero.webp)](#screenshots-and-demos)
 
 ## Install
 
-You need **x86_64 Arch Linux**, working graphics drivers, a normal user account,
-internet access and sudo. Modesty installs desktop configs and dependencies;
-it does not install Arch, graphics drivers, a bootloader or a login manager.
+Start on **x86_64 Arch Linux** with working graphics drivers, internet access, and
+a desktop user account with sudo. Check the [supported runtime versions](#supported-runtime-versions)
+before installing.
 
 ```sh
 sudo pacman -Syu --needed git
@@ -23,22 +23,13 @@ cd ~/App/Modesty
 ./install.sh
 ```
 
-Run as your desktop user, **not root**. The interactive installer explains proposed
-changes and asks for approval. Change approvals default to **No**; files and backup
-locations are shown before config replacement.
+Run the installer as your desktop user. It lists proposed changes, asks before
+applying them, and backs up files it replaces. Approval defaults to **No**. You
+can keep your current wallpaper and skip optional apps, plugins, and voice input.
 
-| Installer choice | What it sets up |
-| --- | --- |
-| Required dependencies | Arch packages and NetworkManager/Bluetooth services |
-| Configs | Desktop, shell, apps, bundled fonts and Spotify theme |
-| Wallpapers | Supplied collection, or keep your existing wallpaper and palette |
-| Optional plugins | Dynamic cursor effects and Super + Tab window overview |
-| Optional local voice | Moonshine Small English speech recognition for Luma |
-| Optional extras | AUR apps, Spotify tools and extra fonts |
-
-After installation, **log out and select Hyprland** in your login manager, or run
-`start-hyprland` from a TTY. Keep the checkout at the same path: startup and
-shortcuts use it.
+After installation, select **Hyprland** in your login manager or run
+`start-hyprland` from a TTY. Keep the checkout at the same path because startup
+and shortcuts use it.
 
 <details>
 <summary>Install previews, backups and path requirements</summary>
@@ -109,12 +100,12 @@ python3 install.py --install-voice
 
 </details>
 
-## Use
+## Shortcuts
 
 | Input | Opens |
 | --- | --- |
 | Album-art pill | Media controls |
-| Clock pill | Clock; calendar available from the clock panel |
+| Clock pill | Clock and calendar |
 | Status pill | Control center |
 | Super + Alt + D | Switch between island pills and the dock |
 | Tap Super | Application launcher |
@@ -123,48 +114,32 @@ python3 install.py --install-voice
 | Super + Alt + comma | Themes |
 | Super + Alt + semicolon | Wallpapers |
 | Super + Escape | Power menu |
-| Super + Alt + N | Quick Notes; customizable in Settings |
-| Super + Alt + A | AI Accounts; customizable in Settings |
+| Super + Alt + N | Quick Notes |
+| Super + Alt + A | AI Accounts |
 | Super + L | Lock screen |
 | Escape / outside click | Dismiss the current panel |
 
-| Feature | What to expect |
-| --- | --- |
-| Volume and brightness | Changes temporarily widen the clock pill |
-| Settings | Spacing, motion, colors, control-center layout, notifications and companion; reduced motion supported |
-| Privacy indicators | Microphone/camera activity while capture is active; microphone mute controls in the privacy panel |
-| Luma | Applications, files, file contents, clipboard entries, calculations, web search and desktop actions; AI answers use your configured cloud provider |
-| Quick Notes | Plain text and Markdown capture, search, pins, Archive, Trash, restore, and Markdown export |
-| Reminders | One-time advance notices and daily, weekly, weekday, or monthly calendar recurrence with a timezone |
-| Agent activity | T3 Code task status: working, waiting and completion feedback |
+Change shortcuts in **Settings**. Press **Ctrl + F** there to find a control.
 
-Choose **Wallpaper colors** in the theme picker to follow the current wallpaper.
-Open **Settings → Personalization → Themes** to create, edit, or delete saved
-palettes. Pick **Modern** or **Legacy** in **Settings → System → Lock screen & profile**.
+### AI Accounts in T3 Code
 
-Settings uses five categories with page tabs and remembers the last page in each category. Search individual controls with Ctrl+F, then use Up/Down and Enter. Unavailable controls stay visible and link to their prerequisite. Music and media share one page. Unsaved personal notes and provider key inputs remain in the current Settings window when you switch pages or search.
+Press **Super + Alt + A** to view Codex accounts, remaining 5-hour and weekly
+quota, reset times, and available reset credits. Quota reading requires Node.js
+22 or newer and Codex CLI. It also works when T3 Code is closed.
 
-For palette-matched folder icons, enable **Settings → Themes → Palette folders**.
-Adwaita and Papirus are supported; other icons keep your existing theme. This option starts off.
-Disabling it restores the original icon theme; uninstall also restores it.
-Thunar uses a translucent selection tint with opaque text; this is not a blur effect.
+To add or switch accounts, open T3 Code and install its CLI. **Add account** opens
+ChatGPT sign-in in your browser. Modesty gives the added account its own login
+and uses the same Codex home so compatible threads can continue. See
+[T3 Code's multi-account guide](https://github.com/pingdotgg/t3code/blob/main/docs/user/providers-codex.md#use-multiple-accounts).
 
-**Optional animated terminal:** the interactive installer offers a separate Kitty profile,
-with the choice off by default. Foot cannot animate cursor movement. Accepting this
-option leaves Foot, Super+T, launcher defaults and your normal Kitty configuration unchanged.
-Missing Kitty requires a separate approval for a full Arch upgrade. The upgrade can
-change Qt/Quickshell compatibility; file rollback and uninstall do not undo packages.
-Final file approval covers the profile, native effects include, palette include and Fish wrapper.
-Default noninteractive installs and ordinary dry runs omit these files.
+**Switch** changes the T3 Code default and moves compatible threads once they
+are idle. Use **Switch one thread** to choose a single thread. Existing threads keep their
+model and options. Project defaults still apply to new threads.
 
-After installation, run `modesty-terminal` from Fish or use **Settings → Terminal →
-Open animated terminal**. **Native cursor trail** enables or disables the installed profile.
-New Modesty Kitty windows pick up changes; existing windows keep their current setting.
-Settings offers approved setup or repair when Kitty or the owned profile is unavailable.
-To install only this option later, run `python3 install.py --install-terminal-effects`.
-This interactive branch does not reapply desktop files. Uninstall backs up later edits
-and restores recorded originals for all four optional files. Declining the option on
-reinstall preserves a previous opt-in.
+**Autopilot** is off by default. When enabled, it checks quotas while Modesty and
+T3 Code run, even with the panel closed. Set **Switch at** to the percentage used.
+Autopilot chooses the compatible account with the most remaining quota for the
+default model and waits for a fresh reading if all eligible accounts are at the limit.
 
 <details>
 <summary>Luma permissions and supported agent integrations</summary>
@@ -182,87 +157,48 @@ reinstall preserves a previous opt-in.
   falls back to the visible window. Unloaded content and offscreen images may be
   missing. This does not guarantee that websites or monitoring tools cannot
   detect accessibility access or other system activity.
-- **Agent activity tracking currently works with T3 Code only.** Modesty reads
-  task status metadata, not T3 prompts or credentials.
-- Standalone Codex, Claude Code and OpenCode CLI integration is planned and is
-  not implemented yet.
+- The island shows T3 Code activity from task status metadata. Standalone CLI
+  task tracking is not supported.
 
 </details>
 
-### AI Accounts in T3 Code
+<details>
+<summary>Notes, reminders, and desktop actions</summary>
 
-**Super + Alt + A** expands the island into AI Accounts. Use **Switch**
-beside an account to set it as the T3 Code default and move compatible
-existing Codex threads. Busy threads switch once idle. Existing threads keep
-their model and options, and project-specific defaults still apply to new threads
-in those projects. The options menu has a one-thread switch. Each row shows the
-email, plan, available reset credits, and remaining 5-hour and weekly quotas.
-Hover over a meter to see when it resets.
+Open **Notes** from the control center or its shortcut. Use **Library** to search
+notes and open Archive or Trash. The note menu has pin, archive, trash, and
+Markdown export actions. Closing the panel keeps your draft and cursor. Wait for
+**Saved** before ending the session.
 
-Turn on **Autopilot** and set **Switch at** to the percentage used that should
-trigger a switch. Autopilot picks the compatible account with the most headroom
-for the default model. When every eligible account reaches the threshold, it
-waits for Codex CLI to report fresh headroom after a reset. The toggle and threshold
-are saved. Autopilot runs while Modesty and T3 Code are running, even with the
-panel closed.
+Create reminders from the clock's calendar. Reminders can run once or repeat
+daily, weekly, on weekdays, or monthly. Luma accepts typed and spoken requests
+for notes, reminders, media, recording, and supported desktop controls. It asks
+when a note or time is ambiguous. Note edits check the saved revision so
+unsaved edits stay intact. Passwords, pairing, and administrator prompts stay
+in their native panels.
 
-The panel requires Node.js 22 or newer and reads quotas through Codex CLI,
-including when T3 Code is closed. To add or switch accounts in T3 Code, open it
-with its CLI installed. Click **Add account**, then choose the ChatGPT account in
-your browser. Modesty registers it in T3 Code after you sign in and uses a
-separate Codex login that shares compatible thread history. Each account appears
-automatically when the panel refreshes. [T3 Code’s multi-account guide](https://github.com/pingdotgg/t3code/blob/main/docs/user/providers-codex.md#use-multiple-accounts)
-
-Open **Notes** from the control center or its shortcut. Start typing in the body;
-the title is optional. **Library** searches your notes and opens Archive or Trash.
-The overflow menu has pin, archive, trash, and export actions. Notes keep your
-draft, cursor, and scroll position when the panel closes. Wait for **Saved** before
-ending the session. A failed save keeps the draft available for retry.
-
-Typed and spoken Luma requests use the same native controls. For example, say
-"Take a note: buy milk", "Append eggs to this note", or "Remind me to drink water
-every weekday at 9 AM". Luma asks when a note or time is ambiguous. It reads note
-bodies only through scoped Notes tools. Edits require the current revision and
-cannot overwrite unsaved typing.
-
-Native actions cover notes, reminders, audio devices and microphone mute, Wi-Fi,
-Bluetooth, media, recording, notifications, appearance, wallpaper, display,
-presentation preferences, and session and update controls. Hardware capabilities
-determine which actions are available. Passwords, pairing, display confirmation,
-and administrator authentication stay in their native panels. Access and privacy
-permissions require Settings. **Requested** means completion is pending;
-**Saved** and **Verified** require a persistence receipt or observed result.
+</details>
 
 ## Update
 
-[Versioned downloads and release notes](https://github.com/sandeepbist/Modesty/releases)
-· [Changelog](CHANGELOG.md). Release archives are installation snapshots; clone
-the repository for Settings updates. Published versions appear on GitHub Releases.
+[Releases](https://github.com/sandeepbist/Modesty/releases) · [Changelog](CHANGELOG.md)
 
-**Modesty has a built-in updater in Settings → System → Updates.**
+Open **Settings → System → Updates** from an official Git checkout on `main`.
 
 1. Choose **Check for updates**.
-2. Choose **Download** to validate the new revision.
-3. Choose **Install and reload** to apply it and restart the shell.
+2. Choose **Download** to validate the new revision on your machine.
+3. Choose **Install and reload**.
 
-Checks and downloads run only when requested. The latest `main` revision is
-eligible once its latest Checks and CodeQL push runs both pass. The updater
-validates the candidate in a separate checkout and checks those runs again before
-installing that revision. If startup fails, it attempts to restore and restart the
-previous revision. **Roll back** restores the revision saved before the last update.
+The updater requires passing Checks and CodeQL runs for the exact revision.
+It rechecks those results before installation. **Roll back** restores the
+revision saved before the last update.
 
-**Don't see Updates in Settings?** Your installation may predate the updater.
-Review upstream changes and local edits, then run from your Modesty checkout on
-`main`:
+**Reload shell** validates and restarts the current checkout. It also works on
+development branches. If Hyprland is newer than the tested update range, Settings
+shows a compatibility notice. Reload can still proceed if startup checks pass.
 
-```sh
-git pull --ff-only
-python3 scripts/session-control.py restart
-```
-
-If Git reports local changes or diverged history, resolve those first; keep your
-custom work. If the release needs new configs or dependencies, review and rerun
-`./install.sh` before restarting. Future updates can then use Settings.
+Release archives are installation snapshots. To use Settings updates, install
+from the Git checkout.
 
 <details>
 <summary>Update requirements and what stays unchanged</summary>
@@ -282,24 +218,31 @@ custom work. If the release needs new configs or dependencies, review and rerun
   Quickshell variant when Qt changes; run `hyprpm update` after compositor updates.
 - Do not remove a pacman lock to bypass an active package transaction.
 
-For a manual update that also applies reviewed installation defaults:
+If your installation predates the Updates page, review local edits, then update
+the checkout on `main`.
 
 ```sh
 git pull --ff-only
-./install.sh
 python3 scripts/session-control.py restart
 ```
 
+If an update needs new configs or dependencies, review and run `./install.sh`
+before restarting.
+
 </details>
 
-<details>
-<summary>Supported versions and optional Qt repair</summary>
+### Supported runtime versions
+
+The installer and automatic updates use these ranges.
 
 | Runtime | Supported versions |
 | --- | --- |
 | Hyprland | 0.56.x |
 | Quickshell | 0.3.1 or newer within 0.3.x |
 | Package variants | Stable and `-git`, checked by actual runtime version; variants are not changed |
+
+<details>
+<summary>Quickshell and Qt compatibility</summary>
 
 - Requirements live in [`runtime-requirements.json`](runtime-requirements.json).
   Missing dependencies, mixed Qt major/minor versions, Quickshell Qt warnings and
@@ -352,14 +295,33 @@ Recorded from Modesty's native preview with sample media and devices. [Wallpaper
 
 ## Customize
 
+Choose **Wallpaper colors** in the theme picker to follow the current wallpaper.
+Use **Settings → Personalization → Themes** to create and edit saved palettes.
+**Palette folders** can recolor Adwaita and Papirus folder icons. Disabling it
+restores the original icon theme.
+
+Choose the **Modern** or **Legacy** layout in **Settings → System → Lock screen & profile**.
+Adjust animations in **Settings → Personalization → Motion**.
+
 | Location | Purpose |
 | --- | --- |
 | `$XDG_STATE_HOME/modesty` (normally `~/.local/state/modesty`) | User preferences |
 | `~/.config/modesty/desktop/hypr-vars.lua` | Apps and shortcuts |
-| `setup/` | Public installation templates; the installer does not copy the maintainer's live home directory |
+| `setup/` | Installation templates |
 
-Keys, saved network credentials, Bluetooth pairings, conversations, personal
-notes and model caches are not part of the install.
+<details>
+<summary>Optional Kitty cursor trail</summary>
+
+The interactive installer can add a separate Kitty profile. It keeps your normal
+terminal, shortcuts, and Kitty configuration. If Kitty is missing, package
+installation requires separate approval for a full Arch upgrade.
+
+To add the profile later, run `python3 install.py --install-terminal-effects`.
+After setup, run `modesty-terminal` in Fish or choose **Open animated terminal**
+under **Settings → Terminal**. **Native cursor trail** applies to new Modesty
+Kitty windows. Uninstall backs up your changes and restores the original files.
+
+</details>
 
 ## Uninstall and restore
 
@@ -408,34 +370,17 @@ A fresh installation does not require Caelestia.
 
 ## Troubleshooting
 
-**Found a bug, stuck during setup, or unable to fix an issue?**
-[Open an issue ticket](https://github.com/sandeepbist/Modesty/issues/new/choose).
-Include what you tried, steps to reproduce, the command, error and package
-versions. Remove keys and personal data from logs or screenshots before sharing.
-
 | Problem | Try this |
 | --- | --- |
 | Shell did not start | From the checkout, run `quickshell ipc -p "$PWD/shell.qml" call island health`. If no instance exists, run `python3 scripts/session-control.py restart` and keep its error output |
 | Plugin failed to build | Check Hyprland compatibility, then retry `python3 install.py --finish-plugins` |
 | Voice is missing | Use Install/Repair under Settings → Luma → Voice |
-| Updates page is missing | [Pull the latest revision and restart](#update) |
-| External monitor has no brightness slider | DDC brightness is not implemented; the slider uses supported backlight devices |
+| Updates page is missing | Follow the manual steps under [Update](#update) |
+| External monitor has no brightness slider | Brightness controls require a supported backlight device |
 
-<details>
-<summary>What has been tested</summary>
-
-- Offline checks passed with Qt 6.11.2 and 6.12.0, each using a matching Quickshell build, and in an Arch container.
-- Fresh-container tests covered package provisioning, stable Quickshell Qt 6.12
-  repair, interactive installation as a normal user and uninstall.
-- Disposable-home checks covered repeat installs, original config restoration,
-  edited-file backups and preservation of personal files, keys and model caches.
-- UI, audio and reload were checked on the live desktop.
-- File drops passed centre/edge, quick-release, cancellation and rejected-offer
-  checks with Qt 6.11.2 and 6.12.0, each using a matching Quickshell build.
-- Physical GPU drivers, login behavior and optional plugin builds remain outside
-  container coverage.
-
-</details>
+To [report a problem](https://github.com/sandeepbist/Modesty/issues/new/choose),
+include the steps, error, and package versions. Remove keys and personal data
+from logs and screenshots.
 
 <details>
 <summary>Optional AMD shell memory reduction</summary>
@@ -471,11 +416,9 @@ python3 scripts/session-control.py restart
 
 ## Contribute
 
-Bug reports, small fixes, accessibility improvements and feature proposals are
-welcome. Read [the contribution guide](.github/CONTRIBUTING.md), fork the repo and
-open a pull request. Discuss larger changes in an issue first. **The maintainer
-reviews and merges contributions.** Opening a PR does not grant write access.
-Maintainers: see [checks, review and releases](.github/MAINTAINING.md).
+Follow the [contribution guide](.github/CONTRIBUTING.md) to submit a fix or
+propose a feature. Maintainers can find the [CI and release checklist](.github/MAINTAINING.md)
+in the repository.
 
 <details>
 <summary>Checks to run and source layout</summary>
