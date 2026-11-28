@@ -60,7 +60,7 @@ def probe_quickshell():
             raise RuntimeError('Quickshell did not complete its startup check.')
 
 
-def inspect(root, live=True, *, probe_startup=True):
+def inspect(root, live=True, *, probe_startup=True, for_reload=False):
     requirements = json.loads((Path(root)/'runtime-requirements.json').read_text())
     if requirements.get('schema') != 1:
         raise RuntimeError('This update needs a newer updater. Update manually after reviewing its requirements.')
@@ -78,11 +78,14 @@ def inspect(root, live=True, *, probe_startup=True):
             output = capture(command)
             found = version(output)
             versions[name] = '.'.join(map(str, found))
-            bounds = requirements[name]
-            if not tuple(bounds['minimum']) <= found < tuple(bounds['before']):
+            minimum = tuple(requirements[name]['minimum'])
+            before = tuple(requirements[name]['before'])
+            if for_reload and name == 'hyprland' and found >= before:
+                warnings.append(f'Automatic updates require a tested Hyprland version. Hyprland {versions[name]} is newer than this revision’s tested range.')
+            elif not minimum <= found < before:
                 errors.append(f'{name} {versions[name]} is outside this revision’s supported range '
-                              f'{".".join(map(str, bounds["minimum"]))} to below '
-                              f'{".".join(map(str, bounds["before"]))}. Keep the current shell or use a compatible revision.')
+                              f'{".".join(map(str, minimum))} to below '
+                              f'{".".join(map(str, before))}. Keep the current shell or use a compatible revision.')
             if qt_mismatch(output):
                 errors.append(QT_MISMATCH)
             elif name == 'quickshell' and probe_startup:
@@ -116,8 +119,8 @@ def inspect(root, live=True, *, probe_startup=True):
     return dict(ok=not errors, versions=versions, errors=errors, warnings=warnings)
 
 
-def require(root, live=True):
-    report = inspect(root, live, probe_startup=False)
+def require(root, live=True, *, for_reload=False):
+    report = inspect(root, live, probe_startup=False, for_reload=for_reload)
     if not report['ok']:
         raise RuntimeError('\n'.join(report['errors']))
     return report

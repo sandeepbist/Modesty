@@ -13,7 +13,7 @@ ColumnLayout {
     Component.onCompleted:Updates.refresh()
     PanelText {Layout.fillWidth:true;text:"Installed · "+(Updates.state.current?.slice(0,8)||"Checking…");font.pixelSize:Tokens.textSize(12);font.weight:Font.Medium}
     PanelText {id:updateStatus;objectName:"custom-updates-status";activeFocusOnTab:true;Accessible.name:text;Layout.fillWidth:true;text:Preferences.preview?"Updates are unavailable in preview.":Updates.state.message||"Check for updates when you are ready.";wrapMode:Text.WordWrap;elide:Text.ElideNone;font.pixelSize:Tokens.textSize(12);color:Theme.subtext}
-    PanelText {Layout.fillWidth:true;visible:!!Updates.state.title;text:Updates.state.title||"";wrapMode:Text.WordWrap;elide:Text.ElideNone;font.pixelSize:Tokens.textSize(12)}
+    PanelText {Layout.fillWidth:true;visible:!!Updates.state.title&&(!!Updates.state.available||!!Updates.state.staged);text:Updates.state.title||"";wrapMode:Text.WordWrap;elide:Text.ElideNone;font.pixelSize:Tokens.textSize(12)}
     RowLayout {
         Layout.fillWidth:true;spacing:8
         ActionButton {id:checkUpdate;objectName:"custom-check";text:"Check for updates";enabled:!Updates.busy&&!Preferences.preview;Accessible.name:text;onClicked:Updates.run("check")}
