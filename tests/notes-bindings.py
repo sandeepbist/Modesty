@@ -40,24 +40,26 @@ else:
         assert response['ok'], response
         return response
 
+    accounts = {'aiaccounts': 'SUPER + ALT + A'}
     response = restore()
-    assert response['bindings'] == {'notes': 'SUPER + ALT + N', 'dock': 'SUPER + ALT + D'}
+    assert response['bindings'] == {'notes': 'SUPER + ALT + N', 'dock': 'SUPER + ALT + D'} | accounts
     commands = (temporary / 'calls.jsonl').read_text()
     assert 'call island action notes' in commands
+    assert 'call island action aiaccounts' in commands
     assert 'SUPER + N' not in commands, 'Default replaced existing Super+N'
     response = restore({'reminder': 'SUPER + ALT + T'})
-    assert response['bindings'] == {'reminder': 'SUPER + ALT + T', 'notes': 'SUPER + ALT + N', 'dock': 'SUPER + ALT + D'}
+    assert response['bindings'] == {'reminder': 'SUPER + ALT + T', 'notes': 'SUPER + ALT + N', 'dock': 'SUPER + ALT + D'} | accounts
     response = restore({'notes': '', 'reminder': 'SUPER + ALT + T'})
     assert response['bindings']['notes'] == '', 'Explicitly disabled default was restored'
     response = restore({'notes': 'SUPER + SHIFT + N'})
     assert response['bindings']['notes'] == 'SUPER + SHIFT + N', 'Custom Notes shortcut was replaced'
     collision = live + [{'modmask': 72, 'key': 'N', 'description': 'Desktop action'}]
     response = restore(current=collision)
-    assert response['bindings'] == {'dock': 'SUPER + ALT + D'} and 'already used' in response['defaultError']
-    assert json.loads(state.read_text()) == {'dock': 'SUPER + ALT + D'}, 'Colliding Notes default persisted an opt-out'
+    assert response['bindings'] == {'dock': 'SUPER + ALT + D'} | accounts and 'already used' in response['defaultError']
+    assert json.loads(state.read_text()) == {'dock': 'SUPER + ALT + D'} | accounts, 'Colliding Notes default persisted an opt-out'
     response = restore({'reminder': 'SUPER + ALT + T'}, collision)
-    assert response['bindings'] == {'reminder': 'SUPER + ALT + T', 'dock': 'SUPER + ALT + D'}
+    assert response['bindings'] == {'reminder': 'SUPER + ALT + T', 'dock': 'SUPER + ALT + D'} | accounts
     response = restore({'reminder': 'SUPER + ALT + N'})
-    assert response['bindings'] == {'reminder': 'SUPER + ALT + N', 'dock': 'SUPER + ALT + D'}
+    assert response['bindings'] == {'reminder': 'SUPER + ALT + N', 'dock': 'SUPER + ALT + D'} | accounts
     assert 'assigned more than once' in response['defaultError']
 print('PASS Notes bindings: default, collisions, custom chords, opt-out and preserved Super+N')

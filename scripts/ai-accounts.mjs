@@ -1,0 +1,245 @@
+#!/usr/bin/env node
+// T3 owns the account credentials, provider health, and thread mutations.
+import { execFile } from 'node:child_process';
+import { realpathSync } from 'node:fs';
+import { constants, access, readFile, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
+import {
+  autopilotDecision, canReadQuota, codexProviders, globalReason, isBusy, list, selectable,
+  switchReason, switchThread, switchWholeAccount, timestamp,
+} from './ai-account-routing.mjs';
+
+const exec = promisify(execFile);
+const protocol = '2';
+const timeout = 12000;
+const name = (value, fallback = '') => typeof value === 'string' && value.trim() ? value.trim().slice(0, 200) : fallback;
+
+function accountWindowPeriod(window) {
+  if (window.modelIds || window.providerIds) return null;
+  if (window.windowDurationMins != null) {
+    return { 300: 'session', 10080: 'weekly' }[window.windowDurationMins] ?? null;
+  }
+  return ['session', 'weekly'].includes(window.kind) ? window.kind : null;
+}
+
+export function projectDashboard(config, snapshot, selectedId, now = Date.now() / 1000) {
+  if (!Array.isArray(config?.providers) || !Array.isArray(snapshot?.threads)) {
+    throw new Error('T3 Code returned an unsupported account or thread response.');
+  }
+  const providers = codexProviders(config);
+  const byId = new Map(providers.map(p => [p.instanceId, p]));
+  const activeAccountId = byId.get(config.settings?.defaultModelSelection?.instanceId)?.instanceId ?? '';
+  const projects = new Map(list(snapshot.projects).map(p => [p.id, p.title]));
+  const recent = snapshot.threads.filter(t => selectable(t) && byId.has(t.providerInstanceId));
+  recent.sort((a, b) => (timestamp(b.lastVisitedAt ?? b.updatedAt) ?? 0) - (timestamp(a.lastVisitedAt ?? a.updatedAt) ?? 0));
+  const thread = recent.find(t => t.id === selectedId) ?? (recent.length === 1 ? recent[0] : null);
+  const visibleThreads = recent.slice(0, 30);
+  if (thread && !visibleThreads.includes(thread)) visibleThreads[visibleThreads.length - 1] = thread;
+  return {
+    activeAccountId,
+    threadId: thread?.id ?? '',
+    threads: visibleThreads.map(t => ({ id: t.id, title: name(t.title, 'Untitled thread'),
+      project: name(projects.get(t.projectId)), accountId: t.providerInstanceId, busy: isBusy(t) })),
+    accounts: providers.map(p => {
+      const limits = p.usageLimits;
+      const signedOut = p.auth?.status === 'unauthenticated';
+      const updatedAt = signedOut ? null : timestamp(limits?.checkedAt);
+      const windows = signedOut ? [] : list(limits?.windows).filter(w => Number.isFinite(w?.usedPercent)).map(w => ({
+        id: w.id, label: name(w.label, 'Quota'), period: accountWindowPeriod(w),
+        usedPercent: Math.max(0, Math.min(100, w.usedPercent)), resetsAt: timestamp(w.resetsAt),
+      }));
+      const stale = windows.length && (limits.unavailable || updatedAt === null || now - updatedAt > 600 ||
+        windows.some(w => w.resetsAt !== null && w.resetsAt <= now));
+      const status = signedOut ? 'signed-out' : stale ? 'stale' : windows.length ? 'ready' : 'unavailable';
+      const selectReason = globalReason(p, activeAccountId);
+      const threadSwitchReasons = Object.fromEntries(visibleThreads.map(t =>
+        [t.id, switchReason(t, byId.get(t.providerInstanceId), p, config.settings)]));
+      return { id: p.instanceId, label: name(p.displayName, 'Codex'), email: name(p.auth?.email),
+        plan: name(p.auth?.label), status, updatedAt, windows, canSelect: !selectReason, selectReason,
+        quotaHint: limits?.needsUsageAccess ? 'Allow usage access for this provider in T3 Code.'
+          : p.auth?.subscriptionSharing ? 'See limits in this account’s ChatGPT usage settings.' : '',
+        resetCredits: signedOut ? null : limits?.resetCredits?.availableCount ?? null,
+        resetCreditExpiresAt: signedOut ? null : timestamp(limits?.resetCredits?.nextExpiresAt),
+        threadSwitchReasons };
+    }),
+  };
+}
+
+async function connect(base, scopes) {
+  let port, host;
+  try {
+    const file = join(base, 'userdata', 'server-runtime.json');
+    const record = JSON.parse(await readFile(file, 'utf8'));
+    if (!Number.isInteger(record.pid) || record.pid < 1) throw new Error();
+    const proc = `/proc/${record.pid}`;
+    const [owner, metadata, cmd] = await Promise.all([stat(proc), stat(file), readFile(join(proc, 'cmdline'), 'utf8')]);
+    const t3Process = cmd.split('\0').some(arg => /(?:^|\/)(?:t3|t3code)(?:$|[.-][^/]*)/.test(arg) ||
+      /(?:^|\/)apps\/server\/dist\/bin\.mjs$/.test(arg));
+    if (owner.uid !== process.getuid() || metadata.uid !== process.getuid() || !t3Process ||
+        !Number.isInteger(record.port) || record.port < 1 || record.port > 65535) throw new Error();
+    port = record.port;
+    host = ['::', '::1', '[::1]'].includes(record.host) ? '[::1]' : '127.0.0.1';
+  } catch {
+    throw new Error('Open T3 Code on this machine, then refresh.');
+  }
+  const installed = join(homedir(), '.t3', 'bin', 't3');
+  const t3 = await access(installed, constants.X_OK).then(() => installed, () => 't3');
+  let token;
+  try {
+    const args = ['auth', 'session', 'issue', '--base-dir', base, '--scope', 'orchestration:read',
+      '--ttl', '1m', '--label', 'Modesty AI Accounts', '--token-only'];
+    for (const scope of scopes) args.push('--scope', scope);
+    token = (await exec(t3, args, { timeout, maxBuffer: 64 * 1024 })).stdout.trim();
+    if (!token || /\s/.test(token)) throw new Error();
+  } catch (error) {
+    if (error.code === 'ENOENT') throw new Error('Install the T3 CLI from T3 Code, then refresh.');
+    throw new Error('Could not start a local Modesty session with T3 Code.');
+  }
+  const headers = { Authorization: `Bearer ${token}`, 'x-t3-orchestration-protocol': protocol };
+  async function http(path, method = 'GET') {
+    const reply = await fetch(`http://${host}:${port}${path}`, { method, headers, redirect: 'error', signal: AbortSignal.timeout(timeout) });
+    if (!reply.ok) throw new Error(reply.status === 426 ? 'This T3 Code version uses a different protocol.' : 'T3 Code rejected the local session.');
+    return reply.json();
+  }
+  const { ticket } = await http('/api/auth/websocket-ticket/rpc', 'POST');
+  if (typeof ticket !== 'string' || !ticket) throw new Error('T3 Code did not issue a socket ticket.');
+  const socket = new WebSocket(`ws://${host}:${port}/ws?orchestrationProtocol=${protocol}&wsTicket=${encodeURIComponent(ticket)}`);
+  return { socket, http };
+}
+
+function rpc(socket) {
+  let id = 0;
+  const waiting = new Map();
+  const opened = new Promise((resolve, reject) => {
+    const deadline = setTimeout(() => reject(new Error('T3 Code took too long to connect.')), timeout);
+    socket.addEventListener('open', () => { clearTimeout(deadline); resolve(); }, { once: true });
+    socket.addEventListener('error', () => { clearTimeout(deadline); reject(new Error('Could not connect to T3 Code.')); }, { once: true });
+  });
+  socket.addEventListener('message', event => {
+    let frame;
+    try { frame = JSON.parse(event.data); } catch { return; }
+    if (frame._tag === 'Ping') { socket.send(JSON.stringify({ _tag: 'Pong' })); return; }
+    if (frame._tag !== 'Exit') return;
+    const request = waiting.get(String(frame.requestId));
+    if (!request) return;
+    if (frame.exit?._tag === 'Success') request.resolve(frame.exit.value);
+    else request.reject(new Error('T3 Code rejected the request.'));
+  });
+  socket.addEventListener('close', () => {
+    for (const request of waiting.values()) request.reject(new Error('T3 Code disconnected.'));
+  });
+  return async (tag, payload = {}) => {
+    await opened;
+    const requestId = String(++id);
+    try {
+      return await new Promise((resolve, reject) => {
+        const stop = setTimeout(() => reject(new Error('T3 Code did not reply in time.')), timeout);
+        const finish = fn => value => { clearTimeout(stop); fn(value); };
+        waiting.set(requestId, { resolve: finish(resolve), reject: finish(reject) });
+        try { socket.send(JSON.stringify({ _tag: 'Request', id: requestId, tag, payload, headers: [] })); }
+        catch { finish(reject)(new Error('T3 Code disconnected.')); }
+      });
+    } finally { waiting.delete(requestId); }
+  };
+}
+
+export async function syncDashboard(action, selectedId, accountId, call, shell, options = {}) {
+  const autopilot = options.autopilot === true;
+  const threshold = Number.isInteger(options.threshold) && options.threshold >= 1 && options.threshold <= 100
+    ? options.threshold : 90;
+  let pending = options.pending ?? null;
+  if (pending?.automatic && !autopilot) pending = null;
+  let [config, snapshot] = await Promise.all([call('server.getConfig'), shell(action === 'switch-global' || (action === 'tick' && !!pending))]);
+  let error = '', notice = '', warning = '';
+  let failedProbes = [];
+  if (action === 'status' || action === 'refresh' || (action === 'tick' && autopilot)) {
+    const now = Date.now() / 1000;
+    const maxAge = action === 'tick' ? 60 : 300;
+    const ids = codexProviders(config).filter(p => canReadQuota(p) &&
+      (action === 'refresh' || now - (timestamp(p.usageLimits?.checkedAt) ?? 0) >= maxAge)).map(p => p.instanceId);
+    if (ids.length) {
+      const refreshed = await Promise.allSettled(ids.map(instanceId => call('server.refreshProviders', { instanceId, limitsOnly: true })));
+      config = await call('server.getConfig');
+      failedProbes = ids.filter((_, index) => refreshed[index].status === 'rejected');
+      if (failedProbes.length) {
+        error = 'Some quotas could not refresh. Showing T3 Code’s last readings.';
+      }
+    }
+  }
+  if (action === 'switch') {
+    const thread = list(snapshot.threads).find(t => selectable(t) && t.id === selectedId);
+    const find = id => codexProviders(config).find(p => p.instanceId === id);
+    const current = find(thread?.providerInstanceId);
+    const target = find(accountId);
+    error = current ? switchReason(thread, current, target, config.settings) : 'Choose a local Codex thread.';
+    if (!error) {
+      await switchThread(thread, target, call);
+      snapshot = await shell();
+      const switched = list(snapshot.threads).some(t => t.id === thread.id && t.providerInstanceId === target.instanceId);
+      if (switched) {
+        notice = `Next turn uses ${name(target.displayName, 'the selected account')}.`;
+        if (pending?.threads[thread.id]) {
+          const threads = { ...pending.threads };
+          delete threads[thread.id];
+          pending = Object.keys(threads).length ? { ...pending, threads } : null;
+        }
+      } else error = 'T3 Code has not confirmed the switch. Refresh before trying again.';
+    }
+  }
+  const currentDecision = () => {
+    if (!autopilot) return {};
+    const providers = config.providers.map(provider => failedProbes.includes(provider.instanceId)
+      ? { ...provider, usageLimits: { ...provider.usageLimits, unavailable: true } } : provider);
+    return autopilotDecision({ ...config, providers }, threshold);
+  };
+  let decision = currentDecision();
+  const canContinue = pending && (!pending.automatic || decision.state === 'Watching quota' ||
+    pending.target !== config.settings?.defaultModelSelection?.instanceId);
+  const targetId = action === 'switch-global' ? accountId : action === 'tick'
+    ? decision.target || (canContinue ? pending.target : '') : '';
+  if (targetId) {
+    const continuing = action === 'tick' && !decision.target;
+    const automatic = continuing ? pending.automatic === true : action === 'tick';
+    const result = await switchWholeAccount(config, snapshot, targetId, continuing ? pending : null, call, shell);
+    ({ config, snapshot } = result);
+    if (!result.error || continuing) pending = result.pending ? { ...result.pending, automatic } : null;
+    error = result.error || error;
+    notice = result.notice || notice;
+    warning = result.warning || '';
+    decision = currentDecision();
+  }
+  const dashboard = projectDashboard(config, snapshot, selectedId);
+  for (const account of dashboard.accounts) {
+    if (failedProbes.includes(account.id) && account.status === 'ready') account.status = 'stale';
+  }
+  return { ...dashboard, error, notice, warning, pending,
+    autopilotState: decision.target ? 'Ready to switch' : decision.state ?? '', autopilotResetAt: decision.reset ?? null };
+}
+
+async function run(action, selectedId, accountId, options, base) {
+  const scopes = [];
+  if (action === 'switch' || action === 'switch-global' || action === 'tick') scopes.push('orchestration:operate');
+  if (action === 'switch-global' || (action === 'tick' && options.autopilot === true)) scopes.push('settings:write');
+  const { socket, http } = await connect(base, scopes);
+  const shell = full => http('/api/orchestration/shell?omitIdleSubagents=1' + (full ? '' : '&omitOlderSettled=1'));
+  try {
+    return await syncDashboard(action, selectedId, accountId, rpc(socket), shell, options);
+  } finally {
+    if (socket.readyState < WebSocket.CLOSING) socket.close();
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+  const [action, threadId = '', accountId = '', state = '{}'] = process.argv.slice(2);
+  try {
+    if (!['status', 'refresh', 'switch', 'switch-global', 'tick'].includes(action)) throw new Error('Unknown account action.');
+    const base = resolve(process.env.T3CODE_HOME || join(homedir(), '.t3'));
+    console.log(JSON.stringify(await run(action, threadId, accountId, JSON.parse(state), base)));
+  } catch (error) {
+    const message = error instanceof TypeError || error.name === 'TimeoutError' ? 'The local T3 Code server did not respond.' : error.message;
+    console.log(JSON.stringify({ error: message }));
+  }
+}

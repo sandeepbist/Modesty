@@ -8,6 +8,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'scripts'))
 commands = [
+    ['node', 'tests/ai-accounts.mjs'],
     ['node', 'tests/layout.cjs'], ['node', 'tests/search.cjs'], ['node', 'tests/palette.cjs'],
     *[[sys.executable, f'tests/{name}.py'] for name in
       ('release', 'install', 'installation', 'updates', 'structure', 'backend', 'file-urls', 'desktop-configs', 'display', 'privacy-camera', 'recording', 'appearance', 'terminal', 'terminal-effects-qml', 'wallpaper-colors', 'gtk-theme', 'folder-theme', 'session-control', 'night-light',
@@ -23,6 +24,7 @@ commands = [
     [sys.executable, 'tests/notification-popup-ui.py'],
     [sys.executable, 'tests/notes-popup.py'],
     [sys.executable, 'tests/notes-bindings.py'],
+    [sys.executable, 'tests/ai-accounts-ui.py'],
     [sys.executable, 'tests/reminders.py'],
     [sys.executable, 'tests/reminders-qml.py'],
     [sys.executable, 'tests/luma-native-qml.py'],

@@ -18,17 +18,17 @@ else:
         r=subprocess.run([sys.executable,str(ROOT/'scripts/bindings.py')]+([] if explicit is None else [json.dumps(explicit)]),env=env,capture_output=True,text=True)
         data=json.loads(r.stdout);assert r.returncode==0 and data['ok'],data
         assert json.loads(state.read_text())==data['bindings'];return data
-    defaults={'notes':'SUPER + ALT + N','dock':'SUPER + ALT + D'}
+    defaults={'notes':'SUPER + ALT + N','dock':'SUPER + ALT + D','aiaccounts':'SUPER + ALT + A'}
     assert restore({})['bindings']==defaults
     assert restore(defaults)['bindings']==defaults, 'Reload changed saved assignments'
     for chord in ('','SUPER + SHIFT + D'):
         r=restore({'dock':chord});assert r['bindings']==dict(defaults,dock=chord)
-    for action,key,other in [('dock','D','notes'),('notes','N','dock')]:
+    for action,key in [('dock','D'),('notes','N'),('aiaccounts','A')]:
         collision=[{'modmask':72,'key':key,'description':'User desktop shortcut'}]
-        r=restore({},collision);assert r['bindings']=={other:defaults[other]} and 'already used' in r['defaultError']
+        r=restore({},collision);assert r['bindings']=={name:chord for name,chord in defaults.items() if name!=action} and 'already used' in r['defaultError']
         assert action not in json.loads(state.read_text()),'Collision persisted an opt-out'
         assert restore(r['bindings'])['bindings']==defaults,'Missing default did not retry'
-    r=restore({'reminder':'SUPER + ALT + D'});assert r['bindings']=={'notes':defaults['notes'],'reminder':'SUPER + ALT + D'} and 'assigned more than once' in r['defaultError']
+    r=restore({'reminder':'SUPER + ALT + D'});assert r['bindings']=={'notes':defaults['notes'],'aiaccounts':defaults['aiaccounts'],'reminder':'SUPER + ALT + D'} and 'assigned more than once' in r['defaultError']
     assert restore({},explicit={'dock':''})['bindings']=={'dock':''},'Explicit write installed missing defaults'
     assert 'call island action dock' in log.read_text()
 print('DOCK BINDINGS PASS')

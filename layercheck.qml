@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import "modules/island" as Island
 import "modules/canvas" as Canvas
+import qs.services
 ShellRoot {
     Island.Island { id:island;visible: false }
     Island.IslandDropTarget { sourceIsland:island;visible: false }

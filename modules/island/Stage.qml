@@ -28,7 +28,7 @@ Item {
     property real targetHeight: Preferences.barHeight
     property real maximumWidth: Infinity
     property real maximumHeight: Infinity
-    readonly property var panelSources: ({dropcue:"DropCue.qml",files:"FileDropMenu.qml",notes:"NotesMenu.qml",clock:"WeekCard.qml", context:"ContextPanel.qml",toast:"ToastStack.qml",calendar:"CalendarMenu.qml",media:"MediaCard.qml",privacy:"PrivacyMenu.qml",quicksettings:"ControlCenter.qml",themes:"ThemesMenu.qml",wallpapers:"WallpaperMenu.qml",power:"PowerMenu.qml",launcher:"LauncherMenu.qml",authentication:"AuthenticationMenu.qml",unlockcheck:"UnlockCheckMenu.qml"})
+    readonly property var panelSources: ({dropcue:"DropCue.qml",files:"FileDropMenu.qml",aiaccounts:"AccountsPanel.qml",notes:"NotesMenu.qml",clock:"WeekCard.qml", context:"ContextPanel.qml",toast:"ToastStack.qml",calendar:"CalendarMenu.qml",media:"MediaCard.qml",privacy:"PrivacyMenu.qml",quicksettings:"ControlCenter.qml",themes:"ThemesMenu.qml",wallpapers:"WallpaperMenu.qml",power:"PowerMenu.qml",launcher:"LauncherMenu.qml",authentication:"AuthenticationMenu.qml",unlockcheck:"UnlockCheckMenu.qml"})
     property bool expanded: panel !== "idle"
     property bool inlineContext: false
     property bool continuousWidth: false
@@ -155,7 +155,7 @@ Item {
             id: contentPanes
             model: root.stage === "media" ? ["media"]
                 : root.stage === "controls" ? ["context", "quicksettings"]
-                : ["clock", "context", "dropcue", "files", "notes", "toast", "calendar", "privacy", "themes", "wallpapers", "power", "launcher", "authentication", "unlockcheck"]
+                : ["clock", "context", "dropcue", "files", "notes", "aiaccounts", "toast", "calendar", "privacy", "themes", "wallpapers", "power", "launcher", "authentication", "unlockcheck"]
             delegate: Loader {
                 id: content
                 required property string modelData
@@ -208,7 +208,7 @@ Item {
                 readonly property real viewportHeight:Math.min(height,Math.max(0,maximumBodyHeight-inset*2))
                 y: inset+root.headerInset
                 readonly property real resumeAmount:Math.max(0,Math.min(1,resumeMotion.value))
-                readonly property real fittingHeight:["quicksettings","notes","toast","media"].includes(modelData)?viewportHeight:height
+                readonly property real fittingHeight:["quicksettings","notes","aiaccounts","toast","media"].includes(modelData)?viewportHeight:height
                 readonly property real presentationScale:presentation==="held"?outgoingScale:presentation==="resume"?resumeScale+(1-resumeScale)*resumeAmount:Math.max(0,Math.min(1,(root.bodyApertureWidth-inset*2)/Math.max(1,layoutWidth),(root.bodyApertureHeight-inset*2)/Math.max(1,fittingHeight)))
                 readonly property real visibleScale:presentation==="entrance"&&presented?1:presentationScale
                 onPresentationScaleChanged:if(selected&&presentation==="entrance"&&presentationScale>=.995)presented=true
