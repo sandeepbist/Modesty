@@ -11,6 +11,10 @@ export function codexProviders(config) {
   return list(config?.providers).filter(provider => provider?.driver === 'codex' && typeof provider.instanceId === 'string');
 }
 
+export function chatGptEmail(auth) {
+  return auth?.type === 'chatgpt' && typeof auth.email === 'string' ? auth.email.trim().toLowerCase() : '';
+}
+
 export function isBusy(thread) {
   return Boolean(thread.activeRunId || thread.activityRunStatus || thread.pendingRuntimeRequest ||
     list(thread.pendingBackgroundTasks).length || ['preparing', 'starting', 'running', 'waiting', 'queued'].includes(thread.status));

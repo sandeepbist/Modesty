@@ -4,7 +4,7 @@ import { access, chmod, constants, mkdir, mkdtemp, rename, rm } from 'node:fs/pr
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { codexProviders } from './ai-account-routing.mjs';
+import { chatGptEmail, codexProviders } from './ai-account-routing.mjs';
 
 async function signIn(binary, shadowHomePath, openBrowser, signal) {
   const env = { ...process.env, CODEX_HOME: shadowHomePath };
@@ -52,7 +52,9 @@ async function signIn(binary, shadowHomePath, openBrowser, signal) {
     const { result } = await receive(frame => frame.id === 3);
     if (result?.account?.type !== 'chatgpt') throw new Error('Codex did not confirm the ChatGPT login.');
     await chmod(join(shadowHomePath, 'auth.json'), 0o600);
-    return result.account;
+    send('account/rateLimits/read', {}, 4);
+    const { result: limits } = await receive(frame => frame.id === 4);
+    return { ...result.account, workspaceId: limits?.accountId };
   } finally {
     lines.close();
     child.kill();
@@ -84,16 +86,26 @@ export async function addAccount(base, withT3, openBrowser, signal) {
   let keepHome = false;
   try {
     const account = await signIn(binaryPath, loginHome, openBrowser, signal);
-    signal.throwIfAborted();
-    // Codex creates local state during login. T3 needs a clean home for its shared links.
-    await mkdir(shadowHomePath, { mode: 0o700 });
-    createdShadow = true;
-    await rename(join(loginHome, 'auth.json'), join(shadowHomePath, 'auth.json'));
-    const instance = {
-      driver: 'codex', enabled: true, usageAccess: 'allowed', displayName: account.email || 'ChatGPT',
-      config: { setupMode: 'existing', binaryPath, homePath, shadowHomePath },
-    };
     await withT3(scopes, async call => {
+      const current = await call('server.getConfig');
+      const email = chatGptEmail(account);
+      const matches = codexProviders(current).filter(p => p.auth?.status === 'authenticated' && email &&
+        chatGptEmail(p.auth) === email);
+      if (account.workspaceId && matches.some(p => p.auth.workspaceId === account.workspaceId)) {
+        throw new Error('This ChatGPT account is already connected.');
+      }
+      if (matches.some(p => !p.auth.workspaceId || !account.workspaceId)) {
+        throw new Error('This email is already connected. Codex could not verify a different workspace.');
+      }
+      signal.throwIfAborted();
+      // Codex creates local state during login. T3 needs a clean home for its shared links.
+      await mkdir(shadowHomePath, { mode: 0o700 });
+      createdShadow = true;
+      await rename(join(loginHome, 'auth.json'), join(shadowHomePath, 'auth.json'));
+      const instance = {
+        driver: 'codex', enabled: true, usageAccess: 'allowed', displayName: account.email || 'ChatGPT',
+        config: { setupMode: 'existing', binaryPath, homePath, shadowHomePath },
+      };
       signal.throwIfAborted();
       keepHome = true;
       let rejected = false;
@@ -105,9 +117,9 @@ export async function addAccount(base, withT3, openBrowser, signal) {
       } catch (error) {
         rejected = error.message === 'T3 Code rejected the request.';
       }
-      const current = await call('server.getConfig').catch(() => null);
-      if (current?.settings?.providerInstances?.[instanceId]) return;
-      if (rejected && current?.settings?.providerInstances) keepHome = false;
+      const confirmed = await call('server.getConfig').catch(() => null);
+      if (confirmed?.settings?.providerInstances?.[instanceId]) return;
+      if (rejected && confirmed?.settings?.providerInstances) keepHome = false;
       throw new Error('T3 Code could not confirm the new account. Refresh before retrying.');
     });
     return instanceId;

@@ -6,10 +6,10 @@ import { constants, access, readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { promisify } from 'node:util';
+import { isDeepStrictEqual, promisify } from 'node:util';
 import { addAccount } from './ai-account-login.mjs';
 import {
-  autopilotDecision, canReadQuota, codexProviders, globalReason, isBusy, list, selectable,
+  autopilotDecision, canReadQuota, chatGptEmail, codexProviders, globalReason, isBusy, list, selectable,
   switchReason, switchThread, switchWholeAccount, timestamp,
 } from './ai-account-routing.mjs';
 
@@ -24,6 +24,27 @@ function accountWindowPeriod(window) {
     return { 300: 'session', 10080: 'weekly' }[window.windowDurationMins] ?? null;
   }
   return ['session', 'weekly'].includes(window.kind) ? window.kind : null;
+}
+
+function visibleProviders(providers, settings, threads) {
+  const referenced = new Set([settings?.defaultModelSelection?.instanceId, ...threads.map(t => t.providerInstanceId)]);
+  for (const project of Object.values(settings?.projectSettingsOverrides ?? {})) {
+    for (const id of Object.keys(project.providerInstances ?? {})) referenced.add(id);
+  }
+  const presets = new Map();
+  for (const p of providers) {
+    const preset = settings?.providerInstances?.[p.instanceId];
+    const email = chatGptEmail(p.auth);
+    const workspace = p.auth?.workspaceId;
+    const group = p.continuation?.groupKey;
+    if (!p.instanceId.startsWith('modesty_') || !preset?.config?.shadowHomePath || !email || !workspace || !group || globalReason(p, '')) continue;
+    const { shadowHomePath, ...config } = preset.config;
+    presets.set(p.instanceId, { email, workspace, group, preset: { ...preset, config } });
+  }
+  // Hide an equivalent unused row while keeping every saved provider and its credentials.
+  return providers.filter((p, index) => referenced.has(p.instanceId) || !presets.has(p.instanceId) ||
+    !providers.some((other, i) => other !== p && (i < index || referenced.has(other.instanceId)) &&
+      isDeepStrictEqual(presets.get(p.instanceId), presets.get(other.instanceId))));
 }
 
 export function projectDashboard(config, snapshot, selectedId, now = Date.now() / 1000) {
@@ -44,7 +65,7 @@ export function projectDashboard(config, snapshot, selectedId, now = Date.now() 
     threadId: thread?.id ?? '',
     threads: visibleThreads.map(t => ({ id: t.id, title: name(t.title, 'Untitled thread'),
       project: name(projects.get(t.projectId)), accountId: t.providerInstanceId, busy: isBusy(t) })),
-    accounts: providers.map(p => {
+    accounts: visibleProviders(providers, config.settings, snapshot.threads).map(p => {
       const limits = p.usageLimits;
       const signedOut = p.auth?.status === 'unauthenticated';
       const updatedAt = signedOut ? null : timestamp(limits?.checkedAt);

@@ -46,6 +46,22 @@ assert.match(dashboard.accounts[2].threadSwitchReasons.work, /same Codex home/);
 dashboard = projectDashboard(config, snapshot, 'work', Date.now() / 1000 + 700);
 assert.equal(dashboard.accounts[0].status, 'stale');
 
+const original = makeAccount('modesty_original');
+original.auth.workspaceId = 'workspace';
+const duplicate = { ...original, instanceId: 'modesty_duplicate' };
+const different = { ...original, instanceId: 'modesty_different', auth: { ...original.auth, workspaceId: 'other-workspace' } };
+const duplicateConfig = { providers: [original, duplicate, different], settings: {
+  providerInstances: Object.fromEntries([original, duplicate, different].map(account => [account.instanceId, {
+    driver: 'codex', config: { homePath: '/shared', shadowHomePath: `/accounts/${account.instanceId}` },
+  }])),
+} };
+const rowIds = threads => projectDashboard(duplicateConfig, { threads }, '').accounts.map(account => account.id);
+assert.deepEqual(rowIds([]), [original.instanceId, different.instanceId]);
+duplicateConfig.settings.defaultModelSelection = { instanceId: duplicate.instanceId };
+assert.deepEqual(rowIds([]), [duplicate.instanceId, different.instanceId]);
+assert.deepEqual(rowIds([{ ...thread, providerInstanceId: original.instanceId }]),
+  [original.instanceId, duplicate.instanceId, different.instanceId]);
+
 let writes = [];
 let current = snapshot;
 let outcome = 'commit';
@@ -215,16 +231,19 @@ createInterface({ input: process.stdin }).on('line', line => {
     send({ method: 'account/login/completed', params: { loginId: 'fixture', success: true } });
   }
   if (method === 'account/read') send({ id, result: { account: { type: 'chatgpt', email: 'new@example.test' } } });
+  if (method === 'account/rateLimits/read') send({ id, result: { accountId: 'new-workspace' } });
 });
 `, { mode: 0o700 });
   const providerInstances = { main: { config: { binaryPath: codex } } };
   const sharedHome = join(temporary, 'shared-codex');
-  const enrollmentConfig = { providers: [{ ...makeAccount('main'), continuation: { groupKey: `codex:home:${sharedHome}` } }],
+  const main = makeAccount('main', `codex:home:${sharedHome}`);
+  Object.assign(main.auth, { email: 'New@example.test', workspaceId: 'other-workspace' });
+  const enrollmentConfig = { providers: [main],
     settings: { providerInstances } };
   const withT3 = async (scopes, work) => {
     assert.deepEqual(scopes, ['providers:manage']);
     return work(async (method, payload) => {
-      if (method === 'server.getConfig') return enrollmentConfig;
+      if (method === 'server.getConfig') return structuredClone(enrollmentConfig);
       assert.equal(method, 'server.updateSettings');
       assert.deepEqual(payload.patch, {});
       const { operation, instanceId, instance } = payload.providerInstanceMutation;
@@ -240,6 +259,14 @@ createInterface({ input: process.stdin }).on('line', line => {
   assert.equal(enrolled.displayName, 'new@example.test');
   assert.equal(enrolled.config.homePath, sharedHome);
   assert.equal(statSync(join(enrolled.config.shadowHomePath, 'auth.json')).mode & 0o777, 0o600);
+  const connected = makeAccount(id);
+  Object.assign(connected.auth, { email: 'NEW@example.test', workspaceId: 'new-workspace' });
+  await assert.rejects(addAccount(temporary, withT3, url => {
+    checkUrl(url);
+    enrollmentConfig.providers.push(connected);
+  }, AbortSignal.timeout(10000)), /This ChatGPT account is already connected/);
+  delete connected.auth.workspaceId;
+  await assert.rejects(addAccount(temporary, withT3, checkUrl, AbortSignal.timeout(10000)), /could not verify a different workspace/);
   const cancel = new AbortController();
   await assert.rejects(addAccount(temporary, withT3, url => {
     checkUrl(url);
