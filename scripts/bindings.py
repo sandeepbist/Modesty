@@ -2,7 +2,7 @@
 """Apply additional Modesty shortcuts without replacing existing Hyprland binds."""
 import json,os,re,subprocess,sys
 from pathlib import Path
-ACTIONS=('dock','notes','reminder','focus','focuspause','recorder','recordstop','recordpause','launcher','canvas','settings','quicksettings','media','calendar','themes','wallpapers','wifi','bluetooth','display','sound','notifhistory','power','appearance','awake','peace','nightlight','lock','playpause','next','previous')
+ACTIONS=('dock','notes','aiaccounts','reminder','focus','focuspause','recorder','recordstop','recordpause','launcher','canvas','settings','quicksettings','media','calendar','themes','wallpapers','wifi','bluetooth','display','sound','notifhistory','power','appearance','awake','peace','nightlight','lock','playpause','next','previous')
 STATE=Path(os.environ.get('XDG_STATE_HOME',Path.home()/'.local/state'))/'modesty'/'bindings.json'
 SCRIPT=Path(__file__).resolve().parents[1]/'shell.qml'
 MODS={'SUPER':64,'CTRL':4,'ALT':8,'SHIFT':1}
@@ -54,7 +54,7 @@ if __name__=='__main__':
         errors=[]
         result=apply(data) if data or len(sys.argv)>1 else {}
         if len(sys.argv)==1:
-            for action,label,chord in (('notes','Quick Notes','SUPER + ALT + N'),('dock','Dock','SUPER + ALT + D')):
+            for action,label,chord in (('notes','Quick Notes','SUPER + ALT + N'),('dock','Dock','SUPER + ALT + D'),('aiaccounts','AI Accounts','SUPER + ALT + A')):
                 if action in result:continue
                 try: result=apply(dict(result,**{action:chord}))
                 except Exception as error:
