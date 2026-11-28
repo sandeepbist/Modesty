@@ -24,9 +24,14 @@ ShellRoot {
         property int setupCalls: 0
         property var threads: [{id: "t1", title: "Fixture thread", accountId: "a1", busy: false}, {id: "t2", title: "Second thread", accountId: "a2", busy: true}]
         property var accounts: [
-            {id: "a1", label: "Primary", email: "primary@example.test", plan: "Plus", status: "ready", updatedAt: Date.now()/1000, windows: [{id: "five", label: "5 hour", usedPercent: 42, resetsAt: Date.now()/1000 + 3661}], resetCredits: 0, canSwitch: true, canSelect: false},
-            {id: "a2", label: "Backup", email: "backup@example.test", plan: null, status: "stale", updatedAt: null, windows: [{id: "weekly", label: "Weekly", usedPercent: null, resetsAt: null}], resetCredits: null, canSwitch: true, canSelect: true},
-            {id: "a3", label: "Signed out", email: null, status: "signed-out", windows: [], canSwitch: false, canSelect: false, selectReason: "Sign in to T3 Code"}
+            {id: "a1", label: "Personal", email: "personal@example.test", plan: "Plus", status: "ready", updatedAt: Date.now()/1000, windows: [
+                {id: "primary", period: "session", label: "Session", usedPercent: 42, resetsAt: Date.now()/1000 + 3661},
+                {id: "secondary", period: "weekly", label: "Weekly", usedPercent: 27, resetsAt: Date.now()/1000 + 300000}
+            ], resetCredits: 0, canSwitch: true, canSelect: false},
+            {id: "a2", label: "Work", email: "work@example.test", plan: "Pro", status: "stale", updatedAt: null, windows: [
+                {id: "secondary", period: "weekly", label: "Weekly", usedPercent: 100, resetsAt: null}
+            ], resetCredits: null, canSwitch: true, canSelect: true},
+            {id: "a3", label: "Backup", email: null, status: "signed-out", windows: [], canSwitch: false, canSelect: false, selectReason: "Sign in to T3 Code"}
         ]
         function close() { opened = false; }
         function refresh() { refreshCalls++; }
@@ -44,29 +49,48 @@ ShellRoot {
         parent: panel.contentItem
         name: "AccountsPanel"
         when: false
+        function chooseOption(index) {
+            const button = findChild(panel.contentItem, "accounts-more");
+            button.clicked();
+            const menu = findChild(button, "accounts-options");
+            tryVerify(() => menu.opened, 1000);
+            mouseClick(menu.itemAt(index));
+            tryVerify(() => !menu.visible, 1000);
+        }
         function test_contract() {
             wait(250);
             const current = findChild(panel.contentItem, "account-switch-a1");
             const backup = findChild(panel.contentItem, "account-switch-a2");
             const exhausted = findChild(panel.contentItem, "account-switch-a3");
             verify(current && backup && exhausted, "Account actions render");
-            const threadView = findChild(panel.contentItem, "accounts-thread-view");
             const threadPicker = findChild(panel.contentItem, "accounts-thread-selector");
             verify(!threadPicker.visible, "Account view hides thread controls by default");
             verify(!current.enabled, "Current account cannot switch");
             verify(backup.enabled, "Ready target can switch");
             verify(!exhausted.enabled, "Signed-out account cannot switch");
+            for (const id of ["a1", "a2", "a3"]) {
+                const session = findChild(panel.contentItem, "account-5h-" + id);
+                const weekly = findChild(panel.contentItem, "account-weekly-" + id);
+                verify(session.visible && weekly.visible, "Both meters render on every collapsed row");
+            }
+            compare(findChild(panel.contentItem, "account-5h-a1").valueText, "58% left");
+            compare(findChild(panel.contentItem, "account-weekly-a1").valueText, "73% left");
+            compare(findChild(panel.contentItem, "account-5h-a2").valueText, "Unknown");
+            compare(findChild(panel.contentItem, "account-weekly-a2").valueText, "0% left");
+            compare(findChild(panel.contentItem, "account-weekly-a3").valueText, "Unknown");
             mouseClick(findChild(panel.contentItem, "account-card-a1"), 20, 20);
             compare(fixture.globalSwitchCalls, 0, "Rendering and card clicks never switch");
+            mouseClick(backup);
+            compare(fixture.globalSwitchCalls, 1, "One click switches the default");
             backup.forceActiveFocus();
             tryVerify(() => backup.activeFocus, 1000, "Switch button takes focus");
             keyClick(Qt.Key_Space);
-            compare(fixture.globalSwitchCalls, 1, "Keyboard switches the default once");
+            compare(fixture.globalSwitchCalls, 2, "Keyboard switches the default once");
             compare(fixture.switchCalls, 0, "Default view never switches one thread");
             fixture.busy = true;
             verify(!backup.enabled, "Busy prevents duplicate switch");
             fixture.busy = false;
-            threadView.clicked();
+            chooseOption(0);
             verify(threadPicker.visible, "Thread picker is available on demand");
             backup.forceActiveFocus();
             keyClick(Qt.Key_Space);
@@ -76,11 +100,11 @@ ShellRoot {
             fixture.threadId = "missing";
             verify(!backup.enabled, "Missing target prevents switch");
             fixture.threadId = "t1";
-            threadView.clicked();
+            chooseOption(0);
             const card = findChild(panel.contentItem, "account-card-a2");
             compare(card.countdown(null), "Reset time unknown");
-            compare(card.countdown(0), "Reset due · refresh to confirm");
-            verify(card.countdown(panel.now + 3661).indexOf("1h 1m 1s") >= 0, "Epoch seconds counted correctly");
+            compare(card.countdown(0), "Reset due");
+            compare(card.countdown(panel.now + 3661), "Resets in 1h 2m");
             findChild(panel.contentItem, "account-details-a2").clicked();
             verify(card.expanded, "Quota details expand on demand");
             fixture.accounts = fixture.accounts.map(account => Object.assign({}, account));
@@ -97,11 +121,11 @@ ShellRoot {
             slider.forceActiveFocus();
             keyClick(Qt.Key_Left);
             compare(fixture.threshold, 89);
-            compare(findChild(panel.contentItem, "accounts-autopilot-state").text, "Waiting for quota reset");
+            compare(findChild(panel.contentItem, "accounts-autopilot-state").description, "Waiting for quota reset");
             fixture.pendingCount = 2;
             compare(findChild(panel.contentItem, "accounts-pending").text, "2 thread switches pending");
             findChild(panel.contentItem, "accounts-refresh").clicked();
-            findChild(panel.contentItem, "accounts-setup").clicked();
+            chooseOption(1);
             compare(fixture.refreshCalls, 1, "Refresh invokes controller");
             compare(fixture.setupCalls, 1, "Add accounts invokes setup");
             backup.forceActiveFocus();

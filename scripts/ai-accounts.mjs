@@ -17,6 +17,14 @@ const protocol = '2';
 const timeout = 12000;
 const name = (value, fallback = '') => typeof value === 'string' && value.trim() ? value.trim().slice(0, 200) : fallback;
 
+function accountWindowPeriod(window) {
+  if (window.modelIds || window.providerIds) return null;
+  if (window.windowDurationMins != null) {
+    return { 300: 'session', 10080: 'weekly' }[window.windowDurationMins] ?? null;
+  }
+  return ['session', 'weekly'].includes(window.kind) ? window.kind : null;
+}
+
 export function projectDashboard(config, snapshot, selectedId, now = Date.now() / 1000) {
   if (!Array.isArray(config?.providers) || !Array.isArray(snapshot?.threads)) {
     throw new Error('T3 Code returned an unsupported account or thread response.');
@@ -40,7 +48,7 @@ export function projectDashboard(config, snapshot, selectedId, now = Date.now() 
       const signedOut = p.auth?.status === 'unauthenticated';
       const updatedAt = signedOut ? null : timestamp(limits?.checkedAt);
       const windows = signedOut ? [] : list(limits?.windows).filter(w => Number.isFinite(w?.usedPercent)).map(w => ({
-        id: w.id, label: name(w.label, 'Quota'),
+        id: w.id, label: name(w.label, 'Quota'), period: accountWindowPeriod(w),
         usedPercent: Math.max(0, Math.min(100, w.usedPercent)), resetsAt: timestamp(w.resetsAt),
       }));
       const stale = windows.length && (limits.unavailable || updatedAt === null || now - updatedAt > 600 ||

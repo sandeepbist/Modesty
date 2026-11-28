@@ -191,12 +191,13 @@ reinstall preserves a previous opt-in.
 
 ### AI Accounts in T3 Code
 
-**Super + Alt + A** opens AI Accounts on the focused monitor. Use the swap
-button beside an account to set it as the T3 Code default and move compatible
+**Super + Alt + A** opens AI Accounts on the focused monitor. Use **Switch**
+beside an account to set it as the T3 Code default and move compatible
 existing Codex threads. Busy threads switch once idle. Existing threads keep
 their model and options, and project-specific defaults still apply to new threads
-in those projects. Open the thread picker for a one-thread switch. Expand an
-account to see its quota windows, reset times, and reset credits.
+in those projects. The options menu has a one-thread switch. Each account shows
+5-hour and weekly quota bars with time until reset. Expand an account for exact
+reset times, other quota windows, and reset credits.
 
 Turn on **Autopilot** and set **Switch at** to the percentage used that should
 trigger a switch. Autopilot picks the compatible account with the most headroom
@@ -220,7 +221,7 @@ To add a second account with a CLI login:
    **Configure manually**. Set **CODEX_HOME path** to the same home as your
    primary provider, usually `~/.codex`. Set **Shadow home path** to
    `~/.codex-personal`.
-3. Open AI Accounts and refresh. Use the swap button beside the account you want.
+3. Open AI Accounts and refresh. Use **Switch** beside the account you want.
    T3 Code keeps the thread's Codex history when both providers share the same
    home. Each shadow home keeps its own login.
 

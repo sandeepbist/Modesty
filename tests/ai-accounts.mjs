@@ -13,11 +13,18 @@ const makeAccount = (id, groupKey = 'shared') => ({
   auth: { status: 'authenticated', type: 'chatgpt', email: `${id}@example.test`, label: 'Plus', privateFixture: 'secret' },
   continuation: { groupKey }, models: [{ slug: 'test-model' }],
   usageLimits: { checkedAt, resetCredits: { availableCount: 0 }, windows: [
-    { id: 'session', label: '5 hours', usedPercent: 0, resetsAt },
-    { id: 'weekly', label: 'Weekly', usedPercent: 100 },
+    { id: 'primary', kind: 'session', label: 'Session', windowDurationMins: 300, usedPercent: 0, resetsAt },
+    { id: 'secondary', kind: 'weekly', label: 'Weekly', windowDurationMins: 10080, usedPercent: 100 },
   ] },
 });
 const config = { providers: [makeAccount('main'), makeAccount('backup'), makeAccount('isolated', 'separate')] };
+config.providers[1].usageLimits.windows = [
+  { id: 'primary', kind: 'weekly', label: 'Weekly', windowDurationMins: 10080, usedPercent: 42 },
+  { id: 'monthly', kind: 'monthly', label: 'Monthly', windowDurationMins: 43200, usedPercent: 13 },
+  { id: 'model', kind: 'session', label: 'Model limit', modelIds: ['test-model'], windowDurationMins: 300, usedPercent: 12 },
+  { id: 'short', kind: 'session', label: '1-hour limit', windowDurationMins: 60, usedPercent: 28 },
+];
+delete config.providers[2].usageLimits.windows[0].windowDurationMins;
 const selection = { instanceId: 'main', model: 'test-model', options: { reasoningEffort: 'high' } };
 const thread = { id: 'work', title: 'Work', projectId: 'p', providerInstanceId: 'main', modelSelection: selection, status: 'idle' };
 const spare = { ...thread, id: 'spare', title: 'Spare' };
@@ -28,6 +35,9 @@ assert.deepEqual(dashboard.threads.map(t => t.id), ['work', 'spare']);
 assert.equal(dashboard.threads[0].project, 'Project');
 assert.equal(dashboard.accounts[0].windows[0].usedPercent, 0);
 assert.equal(dashboard.accounts[0].windows[1].resetsAt, null);
+assert.deepEqual(dashboard.accounts[0].windows.map(w => w.period), ['session', 'weekly']);
+assert.deepEqual(dashboard.accounts[1].windows.map(w => w.period), ['weekly', null, null, null]);
+assert.equal(dashboard.accounts[2].windows[0].period, 'session');
 assert.equal(dashboard.accounts[0].resetCredits, 0);
 assert(!JSON.stringify(dashboard).includes('secret'));
 assert.equal(dashboard.accounts[1].threadSwitchReasons.work, '');

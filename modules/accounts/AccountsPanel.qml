@@ -22,6 +22,14 @@ PanelWindow {
     property bool threadView: false
     property real now: Date.now() / 1000
     readonly property int motionDuration: Tokens.animFast
+    component OptionsItem: MenuItem {
+        id: menuItem
+        implicitHeight: 34
+        leftPadding: 12
+        rightPadding: 12
+        contentItem: PanelText { text: menuItem.text; verticalAlignment: Text.AlignVCenter }
+        background: Rectangle { color: menuItem.highlighted ? Theme.accentLow : "transparent"; radius: Tokens.fieldRadius }
+    }
     screen: Quickshell.screens.find(screen => screen.name === Hyprland.focusedMonitor?.name) || Quickshell.screens[0]
     anchors { top: true; bottom: true; left: true; right: true }
     color: "transparent"
@@ -47,7 +55,10 @@ PanelWindow {
                 panel.threadView = false;
                 panel.now = Date.now() / 1000;
                 Qt.callLater(panel.focusEntry);
-            } else threadPicker.popup.close();
+            } else {
+                options.close();
+                threadPicker.popup.close();
+            }
         }
     }
     Component.onCompleted: if (controller.opened) Qt.callLater(panel.focusEntry)
@@ -64,10 +75,11 @@ PanelWindow {
         anchors.centerIn: parent
         anchors.verticalCenterOffset: panel.controller.opened ? 0 : 9
         Behavior on anchors.verticalCenterOffset { NumberAnimation { duration: panel.motionDuration; easing.type: Easing.OutCubic } }
-        width: Math.min(480, Math.max(0, panel.width - 32))
-        height: Math.min(body.implicitHeight + 32, Math.max(0, panel.height - 48))
+        width: Math.min(536, Math.max(0, panel.width - 32))
+        height: Math.min(body.implicitHeight + 2 * body.anchors.margins, Math.max(0, panel.height - 48))
+        Behavior on height { NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
         radius: Tokens.surfaceRadius
-        color: Theme.bg
+        color: Theme.bgSolid
         border.width: 1; border.color: Theme.withAlpha(Theme.text, .08)
         opacity: panel.controller.opened ? 1 : 0
         scale: panel.controller.opened ? 1 : .98
@@ -85,13 +97,53 @@ PanelWindow {
         SurfaceLighting { anchors.fill: parent; radius: surface.radius; focused: surface.activeFocus; working: panel.controller.busy }
         ColumnLayout {
             id: body
-            anchors.fill: parent; anchors.margins: 16; spacing: 12
+            anchors.fill: parent; anchors.margins: surface.width < 380 ? 16 : 22; spacing: 16
             RowLayout {
-                Layout.fillWidth: true; spacing: 6
-                PanelText { Layout.fillWidth: true; text: "AI accounts"; font.family: Tokens.clockFont; font.pixelSize: Tokens.textSize(15); font.weight: Font.Medium }
-                IconButton { objectName: "accounts-refresh"; icon: "refresh"; label: panel.controller.busy ? "Refreshing accounts" : "Refresh accounts"; enabled: !panel.controller.busy; onClicked: panel.controller.refresh() }
-                IconButton { objectName: "accounts-setup"; icon: "add"; label: "Add accounts in T3 Code"; enabled: !panel.controller.busy; onClicked: panel.controller.setup() }
-                IconButton { id: closeButton; objectName: "accounts-close"; icon: "close"; label: "Close AI accounts"; onClicked: panel.controller.close() }
+                Layout.fillWidth: true; spacing: 4
+                PanelText {
+                    Layout.fillWidth: true
+                    text: panel.threadView ? "Thread account" : "Codex accounts"
+                    font.family: Tokens.clockFont
+                    font.pixelSize: Tokens.textSize(19)
+                    font.weight: Font.DemiBold
+                    font.letterSpacing: Tokens.titleTracking
+                }
+                IconButton {
+                    objectName: "accounts-refresh"; icon: "refresh"; color: Theme.subtext
+                    label: panel.controller.busy ? "Refreshing accounts" : "Refresh accounts"
+                    enabled: !panel.controller.busy
+                    onClicked: panel.controller.refresh()
+                }
+                IconButton {
+                    id: moreButton
+                    objectName: "accounts-more"; icon: "more_horiz"; color: Theme.subtext
+                    label: "Account options"
+                    onClicked: options.open()
+                    Menu {
+                        id: options
+                        objectName: "accounts-options"
+                        popupType: Popup.Item
+                        width: Math.max(180, threadOption.implicitContentWidth + 32, setupOption.implicitContentWidth + 32)
+                        y: moreButton.height + 4
+                        x: moreButton.width - width
+                        padding: 4
+                        background: Rectangle { color: Theme.surfaceSolid; radius: Tokens.fieldRadius; border.color: Theme.withAlpha(Theme.text, .1) }
+                        OptionsItem {
+                            id: threadOption
+                            objectName: "accounts-thread-view"
+                            text: panel.threadView ? "All accounts" : "Switch one thread"
+                            onTriggered: panel.threadView = !panel.threadView
+                        }
+                        OptionsItem {
+                            id: setupOption
+                            objectName: "accounts-setup"
+                            text: "Add account in T3 Code"
+                            enabled: !panel.controller.busy
+                            onTriggered: panel.controller.setup()
+                        }
+                    }
+                }
+                IconButton { id: closeButton; objectName: "accounts-close"; icon: "close"; color: Theme.subtext; label: "Close Codex accounts"; onClicked: panel.controller.close() }
             }
             Rectangle { Layout.fillWidth: true; height: 1; color: Theme.withAlpha(Theme.text, .08) }
             Flickable {
@@ -101,21 +153,10 @@ PanelWindow {
                 Layout.minimumHeight: 0; implicitHeight: content.implicitHeight
                 clip: true; contentHeight: content.implicitHeight
                 boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                ScrollBar.vertical: ScrollBar { id: rowScrollBar; policy: ScrollBar.AsNeeded }
                 ColumnLayout {
                     id: content
-                    width: scroll.width - 8; spacing: 8
-                    RowLayout {
-                        Layout.fillWidth: true
-                        PanelText { Layout.fillWidth: true; text: panel.threadView ? "Thread account" : "T3 Code"; color: Theme.subtext; font.pixelSize: Tokens.captionSize }
-                        IconButton {
-                            objectName: "accounts-thread-view"
-                            icon: panel.threadView ? "public" : "forum"
-                            label: panel.threadView ? "Use global account view" : "Choose an account for one thread"
-                            color: panel.threadView ? Theme.accent : Theme.subtext
-                            onClicked: { panel.threadView = !panel.threadView; threadPicker.popup.close(); }
-                        }
-                    }
+                    width: scroll.width - (rowScrollBar.size < 1 ? rowScrollBar.width + 4 : 0); spacing: 12
                     ComboBox {
                         id: threadPicker
                         visible: panel.threadView
@@ -157,27 +198,38 @@ PanelWindow {
                         }
                     }
                     PanelText {
-                        Layout.fillWidth: true; visible: panel.threadView
-                        text: !(panel.controller.threads || []).length ? "No recent Codex threads. Open T3 Code, then refresh." : "Applies only to the selected thread."
+                        Layout.fillWidth: true; visible: panel.threadView && !threadPicker.count
+                        text: "No recent Codex threads. Open T3 Code, then refresh."
                         color: Theme.subtext; font.pixelSize: Tokens.captionSize; wrapMode: Text.Wrap; elide: Text.ElideNone
                     }
                     PanelText { Layout.fillWidth: true; visible: !!panel.controller.error; text: panel.controller.error || ""; color: Theme.red; wrapMode: Text.Wrap; Accessible.role: Accessible.AlertMessage }
                     PanelText { Layout.fillWidth: true; visible: !!panel.controller.notice; text: panel.controller.notice || ""; color: Theme.accent; wrapMode: Text.Wrap; Accessible.role: Accessible.StatusBar }
                     ColumnLayout {
                         Layout.fillWidth: true
-                        spacing: 4
+                        spacing: 0
                         Repeater {
                             model: panel.accountIds
-                            AccountCard {
+                            ColumnLayout {
+                                id: accountSection
                                 required property string modelData
+                                required property int index
                                 Layout.fillWidth: true
-                                Layout.alignment: Qt.AlignTop
-                                account: panel.accounts.find(account => account.id === modelData) || {id: modelData}
-                                showEmail: panel.accounts.filter(entry => entry.label === account.label).length > 1
-                                controller: panel.controller
-                                selectedThread: panel.selectedThread
-                                threadView: panel.threadView
-                                now: panel.now
+                                spacing: 16
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    Layout.topMargin: 16
+                                    visible: accountSection.index > 0
+                                    height: 1
+                                    color: Theme.withAlpha(Theme.text, Tokens.borderAlpha)
+                                }
+                                AccountCard {
+                                    Layout.fillWidth: true
+                                    account: panel.accounts.find(account => account.id === accountSection.modelData) || {id: accountSection.modelData}
+                                    controller: panel.controller
+                                    selectedThread: panel.selectedThread
+                                    threadView: panel.threadView
+                                    now: panel.now
+                                }
                             }
                         }
                     }
@@ -209,27 +261,14 @@ PanelWindow {
                 }
             }
             Rectangle { Layout.fillWidth: true; height: 1; color: Theme.withAlpha(Theme.text, .08) }
-            RowLayout {
-                Layout.fillWidth: true; spacing: 8
-                ColumnLayout {
-                    Layout.fillWidth: true; spacing: 3
-                    PanelText { text: "Autopilot"; font.pixelSize: Tokens.textSize(12); font.weight: Font.Medium }
-                    PanelText {
-                        objectName: "accounts-autopilot-state"
-                        Layout.fillWidth: true
-                        text: panel.controller.autopilotEnabled
-                            ? panel.controller.autopilotState || "Watching quota"
-                            : "Switch at " + panel.controller.threshold + "% used"
-                        font.pixelSize: Tokens.captionSize; color: Theme.subtext; wrapMode: Text.Wrap; elide: Text.ElideNone
-                        Accessible.role: Accessible.StatusBar
-                    }
-                }
-                Toggle {
-                    objectName: "accounts-autopilot"
-                    text: "Autopilot"
-                    checked: panel.controller.autopilotEnabled ?? false
-                    onToggled: panel.controller.setAutopilot(checked)
-                }
+            PreferenceSwitch {
+                objectName: "accounts-autopilot-state"
+                Layout.fillWidth: true
+                label: "Autopilot"
+                description: panel.controller.autopilotEnabled ? panel.controller.autopilotState || "Watching quota" : ""
+                checked: panel.controller.autopilotEnabled
+                control.objectName: "accounts-autopilot"
+                onToggled: checked => panel.controller.setAutopilot(checked)
             }
             PreferenceSlider {
                 id: thresholdSlider
