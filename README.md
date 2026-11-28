@@ -191,7 +191,7 @@ reinstall preserves a previous opt-in.
 
 ### AI Accounts in T3 Code
 
-**Super + Alt + A** opens AI Accounts on the focused monitor. Use **Switch**
+**Super + Alt + A** expands the island into AI Accounts. Use **Switch**
 beside an account to set it as the T3 Code default and move compatible
 existing Codex threads. Busy threads switch once idle. Existing threads keep
 their model and options, and project-specific defaults still apply to new threads

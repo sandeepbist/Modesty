@@ -136,6 +136,7 @@ dashboard = await tick({ threshold: 90 });
 assert.equal(dashboard.activeAccountId, 'main', 'Current reading below threshold');
 dashboard = await tick();
 assert.equal(dashboard.activeAccountId, 'backup', 'Choose the compatible account with the most headroom');
+assert.equal(dashboard.warning, '1 incompatible thread');
 assert.deepEqual(routingConfig.settings.defaultModelSelection, { ...selection, instanceId: 'backup' });
 assert.deepEqual(dashboard.pending, { target: 'backup', threads: { spare: 'main' }, automatic: true });
 assert.equal(routingThreads[0].providerInstanceId, 'backup');

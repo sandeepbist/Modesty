@@ -138,7 +138,7 @@ export async function switchWholeAccount(config, snapshot, targetId, pending, ca
   const problem = accountReason(target);
   if (problem) return { config, snapshot, error: problem, pending: null };
   if (pending && config.settings?.defaultModelSelection?.instanceId !== targetId) {
-    return { config, snapshot, pending: null, notice: 'T3 Code’s default changed. Deferred switches were cleared.' };
+    return { config, snapshot, pending: null, warning: 'Deferred switches cleared after T3 Code’s default changed.' };
   }
   if (!pending && config.settings?.defaultModelSelection?.instanceId !== targetId) {
     const defaultModelSelection = selectionFor(target, config.settings?.defaultModelSelection);
@@ -170,9 +170,10 @@ export async function switchWholeAccount(config, snapshot, targetId, pending, ca
   if (!pending) notices.push('Default account updated');
   if (moved) notices.push(`${moved} switched`);
   if (remaining.length) notices.push(`${remaining.length} pending`);
-  if (skipped) notices.push(`${skipped} incompatible`);
-  if (failed) notices.push(`${failed} unconfirmed`);
-  return { config, snapshot, notice: notices.join(' · '),
+  const warnings = [];
+  if (skipped) warnings.push(`${skipped} incompatible ${skipped === 1 ? 'thread' : 'threads'}`);
+  if (failed) warnings.push(`${failed} unconfirmed ${failed === 1 ? 'switch' : 'switches'}`);
+  return { config, snapshot, notice: notices.join(' · '), warning: warnings.join(' · '),
     pending: remaining.length ? { target: targetId, threads: Object.fromEntries(remaining.map(thread =>
       [thread.id, thread.providerInstanceId])) } : null };
 }

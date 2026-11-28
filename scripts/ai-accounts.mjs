@@ -153,7 +153,7 @@ export async function syncDashboard(action, selectedId, accountId, call, shell, 
   let pending = options.pending ?? null;
   if (pending?.automatic && !autopilot) pending = null;
   let [config, snapshot] = await Promise.all([call('server.getConfig'), shell(action === 'switch-global' || (action === 'tick' && !!pending))]);
-  let error = '', notice = '';
+  let error = '', notice = '', warning = '';
   let failedProbes = [];
   if (action === 'status' || action === 'refresh' || (action === 'tick' && autopilot)) {
     const now = Date.now() / 1000;
@@ -208,13 +208,14 @@ export async function syncDashboard(action, selectedId, accountId, call, shell, 
     if (!result.error || continuing) pending = result.pending ? { ...result.pending, automatic } : null;
     error = result.error || error;
     notice = result.notice || notice;
+    warning = result.warning || '';
     decision = currentDecision();
   }
   const dashboard = projectDashboard(config, snapshot, selectedId);
   for (const account of dashboard.accounts) {
     if (failedProbes.includes(account.id) && account.status === 'ready') account.status = 'stale';
   }
-  return { ...dashboard, error, notice, pending,
+  return { ...dashboard, error, notice, warning, pending,
     autopilotState: decision.target ? 'Ready to switch' : decision.state ?? '', autopilotResetAt: decision.reset ?? null };
 }
 

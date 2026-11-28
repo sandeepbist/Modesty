@@ -6,10 +6,11 @@ import Quickshell.Io
 Singleton {
     id: root
 
-    property bool opened: false
+    readonly property bool opened: IslandState.menu === "aiaccounts"
     property string threadId: ""
     property string notice: ""
     property string error: ""
+    property string warning: ""
     property bool autopilotEnabled: false
     property int threshold: 90
     property bool automationEdited: false
@@ -38,16 +39,7 @@ Singleton {
     })
     readonly property string helper: decodeURIComponent(Qt.resolvedUrl("../scripts/ai-accounts.mjs").toString().replace("file://", ""))
 
-    function show(): void {
-        if (Preferences.preview || Session.isLocked() || Recorder.selecting || CanvasState.privateSession || opened) return;
-        CanvasState.close();
-        IslandState.closeMenu();
-        Tray.close();
-        opened = true;
-        request("status");
-    }
-    function close(): void { opened = false; }
-    function toggle(): void { if (opened) close(); else show(); }
+    onOpenedChanged: if (opened) request("status")
     function selectThread(id: string): void {
         if (opened && !busy && threads.some(thread => thread.id === id)) {
             threadId = id;
@@ -84,13 +76,13 @@ Singleton {
     }
     function setup(): void {
         if (!opened || Session.isLocked() || Preferences.preview) return;
-        if (Qt.openUrlExternally("t3code://app/settings/providers")) close();
-        else notice = "Open T3 Code Settings → Providers to add another Codex account.";
+        if (Qt.openUrlExternally("t3code://app/settings/providers")) IslandState.closeMenu();
+        else error = "Add accounts from Providers in T3 Code settings.";
     }
     function request(action: string, account = ""): void {
         const background = action === "tick" && (autopilotEnabled || pending);
         if ((!background && (!opened || Session.isLocked())) || busy || reader.running || Preferences.preview) return;
-        if (!background) notice = "";
+        if (!background) { notice = ""; warning = ""; }
         error = "";
         operation = action;
         reader.command = ["node", helper, action, threadId, account,
@@ -124,6 +116,7 @@ Singleton {
             }))});
         }
         if (!background || data.notice) notice = data.notice || "";
+        if (!background || data.warning) warning = data.warning || "";
         error = data.error || "";
     }
 
@@ -190,19 +183,14 @@ Singleton {
                 if (root.autopilotEnabled || root.pendingCount) checkSoon.restart();
                 return;
             }
-            root.close();
+            if (root.opened) IslandState.closeMenu();
             if (root.operation === "status" || root.operation === "refresh") root.stopRequest();
             root.snapshot = {threads: [], accounts: []};
             root.threadId = "";
             root.connected = false;
             root.error = "";
             root.notice = "";
+            root.warning = "";
         }
-    }
-    Connections { target: CanvasState; function onOpenedChanged() { if (CanvasState.opened) root.close(); } }
-    Connections {
-        target: IslandState
-        function onMenuOpenChanged() { if (IslandState.menuOpen) root.close(); }
-        function onSettingsOpenChanged() { if (IslandState.settingsOpen) root.close(); }
     }
 }

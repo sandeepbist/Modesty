@@ -37,7 +37,6 @@ Singleton {
         else if(action==="recordstop")Recorder.stop();
         else if(action==="recordpause")Recorder.pause();
         else if(action==="canvas")CanvasState.toggle();
-        else if(action==="aiaccounts")AiAccounts.toggle();
         else if(action==="appearance")Theme.toggleMode();
         else if(action==="awake")KeepAwake.toggle();
         else if(action==="peace")Notifications.dnd=!Notifications.dnd;

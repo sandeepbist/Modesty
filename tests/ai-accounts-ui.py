@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the overlay in a disposable Hyprland window with isolated focus."""
+"""Exercise the island accounts panel in a disposable Hyprland window."""
 import json
 import os
 from pathlib import Path
@@ -19,13 +19,13 @@ with tempfile.TemporaryDirectory(prefix='modesty-accounts-ui-') as directory:
     for name in ('components', 'modules', 'assets', 'theme', 'services', 'scripts'):
         (workspace / name).symlink_to(ROOT / name, target_is_directory=True)
     fixture = (ROOT / 'tests/fixtures/ai-accounts.qml').read_text()
-    (workspace / 'shell.qml').write_text(fixture.replace('"../../modules/accounts"', '"modules/accounts"'))
+    (workspace / 'shell.qml').write_text(fixture.replace('"../../modules/island"', '"modules/island"'))
     config = workspace / 'hyprland.lua'
     config.write_text('''hl.monitor({output="",mode="1000x760@60",position="0x0",scale=1})
 hl.config({misc={disable_watchdog_warning=true,disable_hyprland_logo=true,disable_splash_rendering=true},
            ecosystem={no_donation_nag=true,no_update_news=true},animations={enabled=false}})
 ''')
-    env = dict(os.environ, QT_QPA_PLATFORM='wayland', MODESTY_PREVIEW='0', QS_NO_RELOAD_POPUP='1',
+    env = dict(os.environ, QT_QPA_PLATFORM='wayland', MODESTY_PREVIEW='1', QS_NO_RELOAD_POPUP='1',
                AQ_DRM_DEVICES='/dev/dri/modesty-no-kms', HYPRLAND_NO_SD_NOTIFY='1', HYPRLAND_NO_SD_VARS='1',
                XDG_CONFIG_HOME=str(workspace / 'config'), XDG_STATE_HOME=str(workspace / 'state'),
                XDG_DATA_HOME=str(workspace / 'data'), XDG_CACHE_HOME=str(workspace / 'cache'),

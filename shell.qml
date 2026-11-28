@@ -10,7 +10,6 @@ import "modules/island" as Island
 import "modules/wallpaper" as Wallpaper
 import "modules/companion" as Companion
 import "modules/canvas" as Canvas
-import "modules/accounts" as Accounts
 import qs.services
 ShellRoot {
     LazyLoader { active: IslandState.settingsOpen; Settings.SettingsWindow {} }
@@ -20,6 +19,7 @@ ShellRoot {
     readonly property bool voiceReady:Voice.ready
     readonly property bool remindersReady:Reminders.loaded
     readonly property bool authorizationReady: Authorization.registered
+    readonly property bool accountAutomationEnabled: AiAccounts.autopilotEnabled
     LazyLoader { active: Preferences.companionEnabled && !Preferences.preview; Companion.Companion {} }
     Canvas.CommandCanvas {
         id: commandCanvas
@@ -27,7 +27,6 @@ ShellRoot {
         originScreenName: island.screen?.name ?? ""
         originAvailable: island.inputAllowed && island.surface.clockAvailable
     }
-    Accounts.AccountsPanel { controller: AiAccounts }
     Shortcuts {}
     SessionIntegration {}
     Island.Island {
