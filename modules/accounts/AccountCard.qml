@@ -5,7 +5,7 @@ import qs.components
 import qs.services
 import qs.theme
 
-ColumnLayout {
+Rectangle {
     id: card
     objectName: "account-card-" + account.id
     required property var account
@@ -32,7 +32,24 @@ ColumnLayout {
         status
     ].filter(Boolean).join(" · ")
 
-    spacing: 14
+    implicitHeight: body.implicitHeight + 2 * body.anchors.margins
+    radius: Tokens.surfaceRadius + 4
+    color: inUse ? Theme.surfaceSolid : "transparent"
+    border.width: inUse ? 1 : 0
+    border.color: Theme.withAlpha(Theme.accent, .23)
+    antialiasing: true
+    Behavior on color { ColorAnimation { duration: Tokens.animFast } }
+
+    Rectangle {
+        anchors.fill: parent
+        radius: card.radius
+        visible: card.inUse
+        antialiasing: true
+        gradient: Gradient {
+            GradientStop { position: 0; color: Theme.withAlpha(Theme.accent, .11) }
+            GradientStop { position: 1; color: Theme.withAlpha(Theme.accent, .025) }
+        }
+    }
 
     function countdown(epoch): string {
         if (!Number.isFinite(epoch)) return "Reset time unknown";
@@ -48,132 +65,142 @@ ColumnLayout {
         return Qt.formatDateTime(new Date(epoch * 1000), Preferences.use24Hour ? "ddd d MMM, HH:mm t" : "ddd d MMM, h:mm AP t");
     }
 
-    RowLayout {
-        Layout.fillWidth: true
-        spacing: 8
+    ColumnLayout {
+        id: body
+        anchors.fill: parent
+        anchors.margins: card.inUse ? (card.width < 400 ? 14 : 18) : 10
+        spacing: card.inUse ? 16 : 10
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 4
+                PanelText {
+                    Layout.fillWidth: true
+                    text: card.title
+                    font.pixelSize: Tokens.textSize(card.inUse ? 18 : 14)
+                    font.weight: Font.DemiBold
+                    font.letterSpacing: Tokens.titleTracking
+                }
+                PanelText {
+                    Layout.fillWidth: true
+                    visible: !!text
+                    text: card.metadata
+                    font.pixelSize: Tokens.captionSize
+                    color: Theme.subtext
+                }
+            }
+            PanelText {
+                visible: card.inUse
+                text: card.threadView ? "This thread" : "Active account"
+                color: Theme.accent
+                font.pixelSize: Tokens.captionSize
+                font.weight: Font.Medium
+            }
+            ActionButton {
+                objectName: "account-switch-" + card.account.id
+                visible: !card.inUse && card.account.status !== "signed-out"
+                enabled: card.switchingAllowed
+                implicitHeight: 30
+                text: "Switch"
+                Accessible.name: "Switch to " + card.title
+                Accessible.description: card.switchReason
+                onClicked: {
+                    if (!card.switchingAllowed) return;
+                    if (card.threadView) card.controller.switchAccount(card.account.id);
+                    else card.controller.switchGlobal(card.account.id);
+                }
+            }
+            IconButton {
+                objectName: "account-details-" + card.account.id
+                icon: card.expanded ? "expand_less" : "expand_more"
+                label: (card.expanded ? "Hide details for " : "Show details for ") + card.title
+                color: Theme.subtext
+                onClicked: card.expanded = !card.expanded
+            }
+        }
+
+        GridLayout {
+            Layout.fillWidth: true
+            columns: width >= 340 ? 2 : 1
+            columnSpacing: card.inUse ? 14 : 20
+            rowSpacing: 10
+            QuotaMeter {
+                objectName: "account-5h-" + card.account.id
+                title: "5-hour limit"
+                reading: card.sessionWindow
+                featured: card.inUse
+            }
+            QuotaMeter {
+                objectName: "account-weekly-" + card.account.id
+                title: "Weekly limit"
+                reading: card.weeklyWindow
+                featured: card.inUse
+            }
+        }
+
         ColumnLayout {
             Layout.fillWidth: true
-            spacing: 4
+            visible: card.expanded
+            spacing: 10
             PanelText {
                 Layout.fillWidth: true
-                text: card.title
-                font.pixelSize: Tokens.textSize(15)
-                font.weight: Font.DemiBold
-                font.letterSpacing: Tokens.titleTracking
+                visible: !!text
+                text: card.account.quotaHint || ""
+                color: Theme.subtext
+                font.pixelSize: Tokens.captionSize
+                wrapMode: Text.WordWrap
             }
             PanelText {
                 Layout.fillWidth: true
                 visible: !!text
-                text: card.metadata
-                font.pixelSize: Tokens.captionSize
+                text: [card.sessionWindow, card.weeklyWindow].filter(window => Number.isFinite(window?.resetsAt))
+                    .map(window => (window.period === "session" ? "5-hour" : "Weekly") + " resets " + card.resetTime(window.resetsAt)).join("\n")
                 color: Theme.subtext
+                font.pixelSize: Tokens.captionSize
+                wrapMode: Text.WordWrap
             }
-        }
-        RowLayout {
-            visible: card.inUse
-            spacing: 5
-            Icon { icon: "check"; size: 13; color: Theme.accent }
-            PanelText { text: card.threadView ? "In use" : "Active"; color: Theme.accent; font.pixelSize: Tokens.captionSize }
-        }
-        ActionButton {
-            objectName: "account-switch-" + card.account.id
-            visible: !card.inUse && card.account.status !== "signed-out"
-            enabled: card.switchingAllowed
-            implicitHeight: 30
-            text: "Switch"
-            Accessible.name: "Switch to " + card.title
-            Accessible.description: card.switchReason
-            onClicked: {
-                if (!card.switchingAllowed) return;
-                if (card.threadView) card.controller.switchAccount(card.account.id);
-                else card.controller.switchGlobal(card.account.id);
+            Repeater {
+                model: card.otherWindows
+                QuotaMeter {
+                    required property var modelData
+                    title: modelData.label
+                    reading: modelData
+                }
             }
-        }
-        IconButton {
-            objectName: "account-details-" + card.account.id
-            icon: card.expanded ? "expand_less" : "expand_more"
-            label: (card.expanded ? "Hide details for " : "Show details for ") + card.title
-            color: Theme.subtext
-            onClicked: card.expanded = !card.expanded
+            PanelText {
+                Layout.fillWidth: true
+                visible: Number.isFinite(card.account.resetCredits)
+                text: "Reset credits  " + (card.account.resetCredits ?? "") + (Number.isFinite(card.account.resetCreditExpiresAt)
+                    ? " · Next expires " + card.resetTime(card.account.resetCreditExpiresAt) : "")
+                color: Theme.subtext
+                font.pixelSize: Tokens.captionSize
+                wrapMode: Text.WordWrap
+            }
+            PanelText {
+                Layout.fillWidth: true
+                visible: !!text
+                text: Number.isFinite(card.account.updatedAt) ? "Updated " + card.resetTime(card.account.updatedAt) : ""
+                color: Theme.subtext
+                font.pixelSize: Tokens.captionSize
+            }
+            PanelText {
+                Layout.fillWidth: true
+                visible: !card.inUse && !card.switchingAllowed
+                text: card.switchReason
+                color: Theme.subtext
+                font.pixelSize: Tokens.captionSize
+                wrapMode: Text.WordWrap
+            }
         }
     }
 
-    GridLayout {
-        Layout.fillWidth: true
-        columns: width >= 340 ? 2 : 1
-        columnSpacing: 20
-        rowSpacing: 12
-        QuotaMeter {
-            objectName: "account-5h-" + card.account.id
-            title: "5-hour limit"
-            reading: card.sessionWindow
-        }
-        QuotaMeter {
-            objectName: "account-weekly-" + card.account.id
-            title: "Weekly limit"
-            reading: card.weeklyWindow
-        }
-    }
-
-    ColumnLayout {
-        Layout.fillWidth: true
-        visible: card.expanded
-        spacing: 10
-        PanelText {
-            Layout.fillWidth: true
-            visible: !!text
-            text: card.account.quotaHint || ""
-            color: Theme.subtext
-            font.pixelSize: Tokens.captionSize
-            wrapMode: Text.WordWrap
-        }
-        PanelText {
-            Layout.fillWidth: true
-            visible: !!text
-            text: [card.sessionWindow, card.weeklyWindow].filter(window => Number.isFinite(window?.resetsAt))
-                .map(window => (window.period === "session" ? "5-hour" : "Weekly") + " resets " + card.resetTime(window.resetsAt)).join("\n")
-            color: Theme.subtext
-            font.pixelSize: Tokens.captionSize
-            wrapMode: Text.WordWrap
-        }
-        Repeater {
-            model: card.otherWindows
-            QuotaMeter {
-                required property var modelData
-                title: modelData.label
-                reading: modelData
-            }
-        }
-        PanelText {
-            Layout.fillWidth: true
-            visible: Number.isFinite(card.account.resetCredits)
-            text: "Reset credits  " + (card.account.resetCredits ?? "") + (Number.isFinite(card.account.resetCreditExpiresAt)
-                ? " · Next expires " + card.resetTime(card.account.resetCreditExpiresAt) : "")
-            color: Theme.subtext
-            font.pixelSize: Tokens.captionSize
-            wrapMode: Text.WordWrap
-        }
-        PanelText {
-            Layout.fillWidth: true
-            visible: !!text
-            text: Number.isFinite(card.account.updatedAt) ? "Updated " + card.resetTime(card.account.updatedAt) : ""
-            color: Theme.subtext
-            font.pixelSize: Tokens.captionSize
-        }
-        PanelText {
-            Layout.fillWidth: true
-            visible: !card.inUse && !card.switchingAllowed
-            text: card.switchReason
-            color: Theme.subtext
-            font.pixelSize: Tokens.captionSize
-            wrapMode: Text.WordWrap
-        }
-    }
-
-    component QuotaMeter: ColumnLayout {
+    component QuotaMeter: Rectangle {
         id: meter
         required property string title
         required property var reading
+        property bool featured: false
         readonly property bool known: Number.isFinite(reading?.usedPercent)
         readonly property real remaining: known ? 100 - reading.usedPercent : 0
         readonly property string valueText: known ? Math.round(remaining) + "% left" : "Unknown"
@@ -184,42 +211,78 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.preferredWidth: 1
         Layout.alignment: Qt.AlignTop
-        spacing: 7
+        implicitHeight: content.implicitHeight + 2 * content.anchors.margins
+        radius: Tokens.fieldRadius
+        color: featured ? Theme.withAlpha(Theme.bgSolid, .56) : "transparent"
         Accessible.role: Accessible.ProgressBar
         Accessible.name: title + ", " + valueText
         Accessible.description: resetText
 
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 4
-            PanelText { Layout.fillWidth: true; text: meter.title; font.pixelSize: Tokens.textSize(12) }
-            PanelText {
-                text: meter.valueText
-                font.pixelSize: Tokens.textSize(12)
-                font.features: ({tnum: 1})
-                color: meter.known && meter.remaining <= 10 ? meter.fillColor : Theme.subtext
+        ColumnLayout {
+            id: content
+            anchors.fill: parent
+            anchors.margins: meter.featured ? 12 : 0
+            spacing: meter.featured ? 8 : 5
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 4
+                PanelText {
+                    Layout.fillWidth: true
+                    text: meter.title
+                    font.pixelSize: Tokens.textSize(12)
+                    color: meter.featured ? Theme.subtext : Theme.text
+                }
+                PanelText {
+                    visible: !meter.featured
+                    text: meter.valueText
+                    font.pixelSize: Tokens.textSize(12)
+                    font.features: ({tnum: 1})
+                    color: meter.known && meter.remaining <= 10 ? meter.fillColor : Theme.subtext
+                }
             }
-        }
-        Rectangle {
-            Layout.fillWidth: true
-            height: 5
-            radius: 2.5
-            color: Theme.withAlpha(Theme.text, .10)
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.minimumHeight: Tokens.textSize(35)
+                visible: meter.featured
+                spacing: 5
+                PanelText {
+                    text: meter.known ? Math.round(meter.remaining) + "%" : "Unknown"
+                    font.pixelSize: Tokens.textSize(meter.known ? 28 : 17)
+                    font.weight: Font.DemiBold
+                    font.letterSpacing: meter.known ? -.8 : Tokens.titleTracking
+                    font.features: ({tnum: 1})
+                    color: meter.known && meter.remaining <= 10 ? meter.fillColor : Theme.text
+                }
+                PanelText {
+                    visible: meter.known
+                    text: "left"
+                    color: Theme.subtext
+                    font.pixelSize: Tokens.captionSize
+                    Layout.alignment: Qt.AlignBaseline
+                }
+            }
             Rectangle {
-                width: parent.width * meter.remaining / 100
-                height: parent.height
-                radius: parent.radius
-                color: meter.fillColor
-                Behavior on width { NumberAnimation { duration: Tokens.animMedium; easing.type: Easing.OutCubic } }
+                Layout.fillWidth: true
+                Layout.preferredHeight: meter.featured ? 7 : 4
+                radius: height / 2
+                color: Theme.withAlpha(Theme.text, .12)
+                Rectangle {
+                    width: parent.width * meter.remaining / 100
+                    height: parent.height
+                    radius: parent.radius
+                    color: meter.fillColor
+                    Behavior on width { NumberAnimation { duration: Tokens.animMedium; easing.type: Easing.OutCubic } }
+                }
             }
-        }
-        PanelText {
-            Layout.fillWidth: true
-            visible: !!meter.resetText
-            text: meter.resetText
-            color: Theme.subtext
-            font.pixelSize: Tokens.captionSize
-            font.features: ({tnum: 1})
+            PanelText {
+                Layout.fillWidth: true
+                visible: meter.featured || !!meter.resetText
+                text: meter.resetText || " "
+                Accessible.ignored: !meter.resetText
+                color: Theme.subtext
+                font.pixelSize: Tokens.captionSize
+                font.features: ({tnum: 1})
+            }
         }
     }
 }

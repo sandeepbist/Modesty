@@ -110,6 +110,12 @@ ShellRoot {
             fixture.accounts = fixture.accounts.map(account => Object.assign({}, account));
             compare(findChild(panel.contentItem, "account-card-a2"), card);
             verify(card.expanded, "Polling keeps the expanded row open");
+            fixture.activeAccountId = "a2";
+            const first = findChild(panel.contentItem, "account-card-a1");
+            tryVerify(() => card.parent.y < first.parent.y, 1000, "The active account is first");
+            compare(findChild(panel.contentItem, "account-card-a2"), card);
+            verify(card.expanded && findChild(panel.contentItem, "account-5h-a2").featured, "Account changes retain details and highlight both quotas");
+            fixture.activeAccountId = "a1";
             const autopilot = findChild(panel.contentItem, "accounts-autopilot");
             const slider = findChild(panel.contentItem, "accounts-threshold");
             compare(fixture.autopilotCalls, 0, "Autopilot only starts by user action");

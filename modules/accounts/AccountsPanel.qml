@@ -8,6 +8,7 @@ import Quickshell.Wayland
 import Quickshell.Hyprland
 import qs.components
 import qs.theme
+import "../../services/ModelDiff.js" as ModelDiff
 
 PanelWindow {
     id: panel
@@ -17,11 +18,20 @@ PanelWindow {
     }
     readonly property var selectedThread: (controller.threads || []).find(thread => thread.id === controller.threadId) || null
     readonly property var accounts: controller.accounts || []
-    readonly property string accountKeys: JSON.stringify(accounts.map(account => account.id))
-    readonly property var accountIds: JSON.parse(accountKeys)
+    readonly property string displayedAccountId: (threadView ? selectedThread?.accountId : controller.activeAccountId) || ""
+    readonly property bool hasDisplayedAccount: accounts.some(account => account.id === displayedAccountId)
     property bool threadView: false
     property real now: Date.now() / 1000
     readonly property int motionDuration: Tokens.animFast
+    ListModel { id: accountRows }
+    function arrangeAccounts(): void {
+        const active = accounts.find(account => account.id === displayedAccountId);
+        const others = accounts.filter(account => account !== active);
+        const ordered = active ? [active, ...others] : others;
+        ModelDiff.reconcile(accountRows, ordered.map(account => ({key: account.id})), "key");
+    }
+    onAccountsChanged: arrangeAccounts()
+    onDisplayedAccountIdChanged: arrangeAccounts()
     component OptionsItem: MenuItem {
         id: menuItem
         implicitHeight: 34
@@ -45,7 +55,7 @@ PanelWindow {
         onCleared: if (panel.controller.opened) panel.controller.close()
     }
     function focusEntry(): void {
-        closeButton.forceActiveFocus();
+        surface.forceActiveFocus();
     }
     Timer { interval: 1000; running: panel.visible; repeat: true; onTriggered: panel.now = Date.now() / 1000 }
     Connections {
@@ -54,6 +64,7 @@ PanelWindow {
             if (panel.controller.opened) {
                 panel.threadView = false;
                 panel.now = Date.now() / 1000;
+                scroll.contentY = 0;
                 Qt.callLater(panel.focusEntry);
             } else {
                 options.close();
@@ -61,7 +72,10 @@ PanelWindow {
             }
         }
     }
-    Component.onCompleted: if (controller.opened) Qt.callLater(panel.focusEntry)
+    Component.onCompleted: {
+        arrangeAccounts();
+        if (controller.opened) Qt.callLater(panel.focusEntry);
+    }
 
     Rectangle {
         anchors.fill: parent
@@ -75,10 +89,11 @@ PanelWindow {
         anchors.centerIn: parent
         anchors.verticalCenterOffset: panel.controller.opened ? 0 : 9
         Behavior on anchors.verticalCenterOffset { NumberAnimation { duration: panel.motionDuration; easing.type: Easing.OutCubic } }
-        width: Math.min(536, Math.max(0, panel.width - 32))
+        width: Math.min(548, Math.max(0, panel.width - 32))
         height: Math.min(body.implicitHeight + 2 * body.anchors.margins, Math.max(0, panel.height - 48))
         Behavior on height { NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
-        radius: Tokens.surfaceRadius
+        radius: Tokens.surfaceRadius + 8
+        antialiasing: true
         color: Theme.bgSolid
         border.width: 1; border.color: Theme.withAlpha(Theme.text, .08)
         opacity: panel.controller.opened ? 1 : 0
@@ -94,58 +109,68 @@ PanelWindow {
                 event.accepted = true;
             }
         }
-        SurfaceLighting { anchors.fill: parent; radius: surface.radius; focused: surface.activeFocus; working: panel.controller.busy }
+        SurfaceLighting { anchors.fill: parent; radius: surface.radius; working: panel.controller.busy }
         ColumnLayout {
             id: body
-            anchors.fill: parent; anchors.margins: surface.width < 380 ? 16 : 22; spacing: 16
+            anchors.fill: parent; anchors.margins: surface.width < 380 ? 12 : 20; spacing: 12
             RowLayout {
-                Layout.fillWidth: true; spacing: 4
+                Layout.fillWidth: true; spacing: 6
                 PanelText {
                     Layout.fillWidth: true
                     text: panel.threadView ? "Thread account" : "Codex accounts"
                     font.family: Tokens.clockFont
-                    font.pixelSize: Tokens.textSize(19)
+                    font.pixelSize: Tokens.textSize(23)
                     font.weight: Font.DemiBold
                     font.letterSpacing: Tokens.titleTracking
                 }
-                IconButton {
-                    objectName: "accounts-refresh"; icon: "refresh"; color: Theme.subtext
-                    label: panel.controller.busy ? "Refreshing accounts" : "Refresh accounts"
-                    enabled: !panel.controller.busy
-                    onClicked: panel.controller.refresh()
-                }
-                IconButton {
-                    id: moreButton
-                    objectName: "accounts-more"; icon: "more_horiz"; color: Theme.subtext
-                    label: "Account options"
-                    onClicked: options.open()
-                    Menu {
-                        id: options
-                        objectName: "accounts-options"
-                        popupType: Popup.Item
-                        width: Math.max(180, threadOption.implicitContentWidth + 32, setupOption.implicitContentWidth + 32)
-                        y: moreButton.height + 4
-                        x: moreButton.width - width
-                        padding: 4
-                        background: Rectangle { color: Theme.surfaceSolid; radius: Tokens.fieldRadius; border.color: Theme.withAlpha(Theme.text, .1) }
-                        OptionsItem {
-                            id: threadOption
-                            objectName: "accounts-thread-view"
-                            text: panel.threadView ? "All accounts" : "Switch one thread"
-                            onTriggered: panel.threadView = !panel.threadView
-                        }
-                        OptionsItem {
-                            id: setupOption
-                            objectName: "accounts-setup"
-                            text: "Add account in T3 Code"
+                Rectangle {
+                    implicitWidth: tools.implicitWidth + 4
+                    implicitHeight: tools.implicitHeight + 4
+                    radius: height / 2
+                    color: Theme.surfaceSolid
+                    RowLayout {
+                        id: tools
+                        anchors.centerIn: parent
+                        spacing: 0
+                        IconButton {
+                            objectName: "accounts-refresh"; icon: "refresh"; color: Theme.subtext
+                            label: panel.controller.busy ? "Refreshing accounts" : "Refresh accounts"
                             enabled: !panel.controller.busy
-                            onTriggered: panel.controller.setup()
+                            onClicked: panel.controller.refresh()
+                        }
+                        IconButton {
+                            id: moreButton
+                            objectName: "accounts-more"; icon: "more_horiz"; color: Theme.subtext
+                            label: "Account options"
+                            onClicked: options.open()
+                            Menu {
+                                id: options
+                                objectName: "accounts-options"
+                                popupType: Popup.Item
+                                width: Math.max(180, threadOption.implicitContentWidth + 32, setupOption.implicitContentWidth + 32)
+                                y: moreButton.height + 4
+                                x: moreButton.width - width
+                                padding: 4
+                                background: Rectangle { color: Theme.surfaceSolid; radius: Tokens.fieldRadius; border.color: Theme.withAlpha(Theme.text, .1) }
+                                OptionsItem {
+                                    id: threadOption
+                                    objectName: "accounts-thread-view"
+                                    text: panel.threadView ? "All accounts" : "Switch one thread"
+                                    onTriggered: panel.threadView = !panel.threadView
+                                }
+                                OptionsItem {
+                                    id: setupOption
+                                    objectName: "accounts-setup"
+                                    text: "Add account in T3 Code"
+                                    enabled: !panel.controller.busy
+                                    onTriggered: panel.controller.setup()
+                                }
+                            }
                         }
                     }
                 }
-                IconButton { id: closeButton; objectName: "accounts-close"; icon: "close"; color: Theme.subtext; label: "Close Codex accounts"; onClicked: panel.controller.close() }
+                IconButton { objectName: "accounts-close"; icon: "close"; color: Theme.subtext; label: "Close Codex accounts"; onClicked: panel.controller.close() }
             }
-            Rectangle { Layout.fillWidth: true; height: 1; color: Theme.withAlpha(Theme.text, .08) }
             Flickable {
                 id: scroll
                 objectName: "accounts-scroll"
@@ -208,23 +233,24 @@ PanelWindow {
                         Layout.fillWidth: true
                         spacing: 0
                         Repeater {
-                            model: panel.accountIds
+                            model: accountRows
                             ColumnLayout {
                                 id: accountSection
-                                required property string modelData
+                                required property string key
                                 required property int index
                                 Layout.fillWidth: true
-                                spacing: 16
+                                spacing: 0
                                 Rectangle {
                                     Layout.fillWidth: true
-                                    Layout.topMargin: 16
-                                    visible: accountSection.index > 0
+                                    Layout.leftMargin: 10
+                                    Layout.rightMargin: 10
+                                    visible: accountSection.index > (panel.hasDisplayedAccount ? 1 : 0)
                                     height: 1
                                     color: Theme.withAlpha(Theme.text, Tokens.borderAlpha)
                                 }
                                 AccountCard {
                                     Layout.fillWidth: true
-                                    account: panel.accounts.find(account => account.id === accountSection.modelData) || {id: accountSection.modelData}
+                                    account: panel.accounts.find(account => account.id === accountSection.key) || {id: accountSection.key}
                                     controller: panel.controller
                                     selectedThread: panel.selectedThread
                                     threadView: panel.threadView
@@ -241,7 +267,11 @@ PanelWindow {
                             id: emptyBody
                             x: 12; y: 12; width: parent.width - 24; spacing: 10
                             PanelText { text: panel.controller.busy ? "Loading accounts…" : "No Codex accounts"; font.pixelSize: Tokens.textSize(13); font.weight: Font.DemiBold }
-                            PanelText { Layout.fillWidth: true; text: "Add accounts in T3 Code, then refresh to see usage and choose a default account."; wrapMode: Text.Wrap; color: Theme.subtext }
+                            ActionButton {
+                                visible: !panel.controller.busy
+                                text: "Add account in T3 Code"
+                                onClicked: panel.controller.setup()
+                            }
                         }
                     }
                 }
@@ -260,27 +290,45 @@ PanelWindow {
                     }
                 }
             }
-            Rectangle { Layout.fillWidth: true; height: 1; color: Theme.withAlpha(Theme.text, .08) }
-            PreferenceSwitch {
-                objectName: "accounts-autopilot-state"
+            Rectangle {
                 Layout.fillWidth: true
-                label: "Autopilot"
-                description: panel.controller.autopilotEnabled ? panel.controller.autopilotState || "Watching quota" : ""
-                checked: panel.controller.autopilotEnabled
-                control.objectName: "accounts-autopilot"
-                onToggled: checked => panel.controller.setAutopilot(checked)
-            }
-            PreferenceSlider {
-                id: thresholdSlider
-                visible: panel.controller.autopilotEnabled ?? false
-                Layout.fillWidth: true
-                label: "Switch at"
-                display: Math.round(thresholdSlider.value) + "% used"
-                value: panel.controller.threshold ?? 90
-                from: 1; to: 100; stepSize: 1
-                backgroundColor: "transparent"
-                control.objectName: "accounts-threshold"
-                onMoved: value => panel.controller.setThreshold(Math.round(value))
+                implicitHeight: automationControls.implicitHeight
+                radius: Tokens.surfaceRadius
+                color: Theme.surfaceSolid
+                ColumnLayout {
+                    id: automationControls
+                    anchors.fill: parent
+                    spacing: 0
+                    PreferenceSwitch {
+                        objectName: "accounts-autopilot-state"
+                        Layout.fillWidth: true
+                        label: "Autopilot"
+                        description: panel.controller.autopilotEnabled ? panel.controller.autopilotState || "Watching quota" : ""
+                        color: "transparent"
+                        checked: panel.controller.autopilotEnabled
+                        control.objectName: "accounts-autopilot"
+                        onToggled: checked => panel.controller.setAutopilot(checked)
+                    }
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 14; Layout.rightMargin: 14
+                        height: 1
+                        visible: thresholdSlider.visible
+                        color: Theme.withAlpha(Theme.text, Tokens.borderAlpha)
+                    }
+                    PreferenceSlider {
+                        id: thresholdSlider
+                        visible: panel.controller.autopilotEnabled
+                        Layout.fillWidth: true
+                        label: "Switch at"
+                        display: Math.round(thresholdSlider.value) + "% used"
+                        value: panel.controller.threshold ?? 90
+                        from: 1; to: 100; stepSize: 1
+                        backgroundColor: "transparent"
+                        control.objectName: "accounts-threshold"
+                        onMoved: value => panel.controller.setThreshold(Math.round(value))
+                    }
+                }
             }
             PanelText {
                 objectName: "accounts-pending"
