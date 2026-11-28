@@ -262,13 +262,35 @@ with tempfile.TemporaryDirectory(prefix='modesty-update-check-') as directory, c
         assert updates.status()['phase']=='recovery'
 print('PASS real Git fetch/apply/rollback, locks, dirty/fork/branch/divergence guards, staged tampering, CI gate, locked session, failed validation/startup and partial-write recovery')
 
-# A reload validates the current runtime; report those versions, not an older
-# saved update check, so Qt repair diagnostics agree with the actual gate.
-report = {'ok':True,'versions':{'qt6-base':'6.12.0'},'errors':[],'warnings':[]}
+def newer_hyprland(argv):
+    if argv[0] == 'Hyprland': return 'Hyprland 0.57.0 at commit fixture'
+    if argv[0] == 'hyprctl': return json.dumps({'version':'0.57.0','commit':'fixture'})
+    return installed(argv)
+
 control = MagicMock(unsafe=True)
-with patch.object(updates.compatibility, 'require', return_value=report), patch.object(updates, 'installed_session', return_value=control), patch.object(updates, 'busy_work'), patch.object(updates, 'save') as saved:
+with (patch.object(updates, 'ROOT', ROOT),
+      patch.object(compatibility, 'capture', side_effect=newer_hyprland),
+      patch.object(compatibility.shutil, 'which', return_value='/usr/bin/tool'),
+      patch.object(compatibility.importlib.util, 'find_spec', return_value=True),
+      patch.dict(compatibility.os.environ, {'HYPRLAND_INSTANCE_SIGNATURE':'fixture'}),
+      patch.object(updates, 'installed_session', return_value=control),
+      patch.object(updates, 'busy_work') as busy,
+      patch.object(updates, 'save') as saved):
+    rejected(lambda: compatibility.require(ROOT), 'supported range')
+    for command, output, fragment in (
+        ('quickshell', 'Quickshell 0.3.1 COMPATIBILITY WARNING: built against Qt 6.10', 'Qt mismatch'),
+        ('hyprctl', json.dumps({'version':'0.57.0','commit':'different'}), 'Running Hyprland differs'),
+        ('Hyprland', 'Hyprland 0.55.0', 'supported range'),
+    ):
+        with patch.object(compatibility, 'capture', side_effect=lambda argv: output if argv[0]==command else newer_hyprland(argv)):
+            rejected(updates.reload_shell, fragment)
+    control.restart.assert_not_called()
     updates.reload_shell()
     control.assert_unlocked.assert_called_once()
+    busy.assert_called_once()
     control.restart.assert_called_once()
-    assert saved.call_args_list[0].kwargs['compatibility'] == report
-print('PASS reload diagnostics refresh actual validated runtime versions')
+    report = saved.call_args_list[0].kwargs['compatibility']
+    assert report['ok'] and report['versions']['hyprland'] == '0.57.0'
+    assert any('Automatic updates' in warning and '0.57.0' in warning for warning in report['warnings'])
+    assert saved.call_args.kwargs['error'] == ''
+print('PASS reload on newer Hyprland, strict update range, and retained Qt and compositor guards')

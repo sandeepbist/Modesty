@@ -282,7 +282,7 @@ def switch(target, rollback=False):
 
 
 def reload_shell():
-    report = compatibility.require(ROOT)
+    report = compatibility.require(ROOT, for_reload=True)
     control = installed_session()
     control.assert_unlocked()
     busy_work()

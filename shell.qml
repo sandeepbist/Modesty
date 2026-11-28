@@ -19,6 +19,7 @@ ShellRoot {
     readonly property bool voiceReady:Voice.ready
     readonly property bool remindersReady:Reminders.loaded
     readonly property bool authorizationReady: Authorization.registered
+    readonly property bool accountAutomationEnabled: AiAccounts.autopilotEnabled
     LazyLoader { active: Preferences.companionEnabled && !Preferences.preview; Companion.Companion {} }
     Canvas.CommandCanvas {
         id: commandCanvas
