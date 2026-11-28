@@ -19,6 +19,7 @@ ShellRoot {
         property bool refreshing: false
         property bool switchingThread: false
         property bool switchingGlobal: false
+        property bool standalone: false
         property bool addingAccount: false
         property string error: ""
         property string warning: ""
@@ -277,6 +278,10 @@ ShellRoot {
             compare(add.text, "Cancel sign-in");
             mouseClick(add);
             compare(fixture.setupCalls, 2, "Sign-in can be cancelled from the same button");
+            fixture.standalone = true;
+            verify(findChild(panel, "accounts-standalone").visible);
+            verify(!add.enabled && findChild(panel, "accounts-refresh").enabled, "CLI mode keeps quota refresh available");
+            fixture.standalone = false;
             backup.forceActiveFocus();
             keyClick(Qt.Key_Escape);
             verify(!fixture.opened, "Escape closes the island panel");

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// T3 owns the account credentials, provider health, and thread mutations.
+// Codex reports quota. T3 owns provider registration and thread mutations.
 import { execFile } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { constants, access, readFile, stat } from 'node:fs/promises';
@@ -7,9 +7,10 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual, promisify } from 'node:util';
+import { readCodexProviders } from './ai-account-codex.mjs';
 import { addAccount } from './ai-account-login.mjs';
 import {
-  autopilotDecision, canReadQuota, chatGptEmail, codexProviders, compatibilityReason, globalReason, isBusy, list, selectable,
+  autopilotDecision, chatGptEmail, codexProviders, compatibilityReason, globalReason, isBusy, list, selectable,
   switchReason, switchThread, switchWholeAccount, threadRecency, timestamp,
 } from './ai-account-routing.mjs';
 
@@ -82,9 +83,9 @@ export function projectDashboard(config, snapshot, selectedId, now = Date.now() 
       return { id: p.instanceId, label: name(p.displayName, 'Codex'), email: name(p.auth?.email),
         plan: name(p.auth?.label).replace(/^ChatGPT\b\s*/i, '').replace(/\s*Subscription$/i, ''),
         status, updatedAt, windows, available: p.availability !== 'unavailable', canSelect: !selectReason, selectReason,
-        quotaHint: limits?.needsUsageAccess ? 'Allow usage access for this provider in T3 Code.'
+        quotaHint: p.quotaHint || (limits?.needsUsageAccess ? 'Allow usage access for this provider in T3 Code.'
           : p.auth?.subscriptionSharing ? 'See limits in this account’s ChatGPT usage settings.'
-          : p.availability === 'unavailable' ? 'T3 Code could not load this account.' : '',
+          : p.availability === 'unavailable' ? 'T3 Code could not load this account.' : ''),
         resetCredits: signedOut ? null : limits?.resetCredits?.availableCount ?? null,
         resetCreditExpiresAt: signedOut ? null : timestamp(limits?.resetCredits?.nextExpiresAt),
         threadSwitchReasons };
@@ -178,21 +179,6 @@ export async function syncDashboard(action, selectedId, accountId, call, shell, 
   if (pending?.automatic && !autopilot) pending = null;
   let [config, snapshot] = await Promise.all([call('server.getConfig'), shell(action === 'switch-global' || (action === 'tick' && !!pending))]);
   let error = '', notice = '', warning = '';
-  let failedProbes = [];
-  if (action === 'status' || action === 'refresh' || (action === 'tick' && autopilot)) {
-    const now = Date.now() / 1000;
-    const maxAge = action === 'tick' ? 60 : 300;
-    const ids = codexProviders(config).filter(p => canReadQuota(p) &&
-      (action === 'refresh' || now - (timestamp(p.usageLimits?.checkedAt) ?? 0) >= maxAge)).map(p => p.instanceId);
-    if (ids.length) {
-      const refreshed = await Promise.allSettled(ids.map(instanceId => call('server.refreshProviders', { instanceId, limitsOnly: true })));
-      config = await call('server.getConfig');
-      failedProbes = ids.filter((_, index) => refreshed[index].status === 'rejected');
-      if (failedProbes.length) {
-        error = 'Some quotas could not refresh. Showing T3 Code’s last readings.';
-      }
-    }
-  }
   if (action === 'switch') {
     const needsFullSnapshot = !list(snapshot.threads).some(t => t.id === selectedId);
     if (needsFullSnapshot && selectedId) snapshot = await shell(true);
@@ -216,12 +202,7 @@ export async function syncDashboard(action, selectedId, accountId, call, shell, 
         || 'T3 Code has not confirmed the switch. Refresh before trying again.';
     }
   }
-  const currentDecision = () => {
-    if (!autopilot) return {};
-    const providers = config.providers.map(provider => failedProbes.includes(provider.instanceId)
-      ? { ...provider, usageLimits: { ...provider.usageLimits, unavailable: true } } : provider);
-    return autopilotDecision({ ...config, providers }, threshold);
-  };
+  const currentDecision = () => autopilot ? autopilotDecision(config, threshold) : {};
   let decision = currentDecision();
   const canContinue = pending && (!pending.automatic || decision.state === 'Watching quota' ||
     pending.target !== config.settings?.defaultModelSelection?.instanceId);
@@ -239,9 +220,6 @@ export async function syncDashboard(action, selectedId, accountId, call, shell, 
     decision = currentDecision();
   }
   const dashboard = projectDashboard(config, snapshot, selectedId);
-  for (const account of dashboard.accounts) {
-    if (failedProbes.includes(account.id) && account.status === 'ready') account.status = 'stale';
-  }
   return { ...dashboard, error, notice, warning, pending,
     autopilotState: decision.target ? 'Ready to switch' : decision.state ?? '', autopilotResetAt: decision.reset ?? null };
 }
@@ -256,6 +234,24 @@ async function withT3(base, scopes, work) {
   }
 }
 
+function withCodexQuotas(base, call) {
+  let readings;
+  return async (method, payload) => {
+    const config = await call(method, payload);
+    if (method !== 'server.getConfig') return config;
+    readings ??= readCodexProviders(base, config).then(({ providers }) =>
+      new Map(providers.map(provider => [provider.instanceId, provider])));
+    const byId = await readings;
+    const providers = config.providers.map(provider => {
+      if (provider.driver !== 'codex') return provider;
+      const reading = byId.get(provider.instanceId);
+      return { ...provider, usageLimits: reading?.usageLimits, quotaHint: reading?.quotaHint,
+        auth: { ...provider.auth, workspaceId: provider.auth?.workspaceId ?? reading?.auth?.workspaceId } };
+    });
+    return { ...config, providers };
+  };
+}
+
 async function run(action, selectedId, accountId, options, base) {
   if (action === 'add') {
     const cancel = new AbortController();
@@ -267,7 +263,7 @@ async function run(action, selectedId, accountId, options, base) {
         AbortSignal.any([cancel.signal, AbortSignal.timeout(600000)]));
       return await withT3(base, [], async (call, shell) => {
         await call('server.refreshProviders', { instanceId: id, fresh: true }).catch(() => {});
-        const dashboard = await syncDashboard('status', selectedId, '', call, shell, options);
+        const dashboard = await syncDashboard('status', selectedId, '', withCodexQuotas(base, call), shell, options);
         const added = dashboard.accounts.find(account => account.id === id);
         if (!added?.available) {
           dashboard.warning = 'Signed in, but T3 Code could not load the new account.';
@@ -281,7 +277,16 @@ async function run(action, selectedId, accountId, options, base) {
   const scopes = [];
   if (action === 'switch' || action === 'switch-global' || action === 'tick') scopes.push('orchestration:operate');
   if (action === 'switch-global' || (action === 'tick' && options.autopilot === true)) scopes.push('settings:write');
-  return withT3(base, scopes, (call, shell) => syncDashboard(action, selectedId, accountId, call, shell, options));
+  try {
+    return await withT3(base, scopes, (call, shell) =>
+      syncDashboard(action, selectedId, accountId, withCodexQuotas(base, call), shell, options));
+  } catch (error) {
+    if (!['status', 'refresh'].includes(action)) throw error;
+    const dashboard = projectDashboard(await readCodexProviders(base), { threads: [] }, '');
+    const warning = dashboard.accounts.every(account => account.status === 'unavailable')
+      ? dashboard.accounts[0]?.quotaHint || 'Codex CLI reported no accounts.' : '';
+    return { ...dashboard, standalone: true, warning, pending: options.pending ?? null };
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {

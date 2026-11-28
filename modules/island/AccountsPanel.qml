@@ -117,6 +117,7 @@ FocusScope {
                 leftPadding: 12
                 rightPadding: 10
                 text: panel.selectedThread ? panel.threadTitle(panel.selectedThread)
+                    : panel.controller.standalone ? "Open T3 Code to switch threads"
                     : panel.threads.length ? "Choose a recent thread" : "No recent Codex threads"
                 enabled: panel.threads.length > 0 && (!panel.controller.busy || panel.controller.refreshing)
                 Accessible.description: "Target T3 Code thread"
@@ -209,6 +210,16 @@ FocusScope {
                 wrapMode: Text.WordWrap
                 Accessible.role: Accessible.StatusBar
             }
+            PanelText {
+                objectName: "accounts-standalone"
+                Layout.fillWidth: true
+                Layout.leftMargin: 12; Layout.rightMargin: 12
+                visible: panel.controller.standalone && !panel.threadView
+                text: "Codex CLI quotas · Open T3 Code to switch accounts"
+                color: Theme.subtext
+                font.pixelSize: Tokens.captionSize
+                wrapMode: Text.WordWrap
+            }
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 3
@@ -264,8 +275,9 @@ FocusScope {
                             implicitHeight: 29
                             padding: footer.tight ? 6 : 10
                             text: panel.controller.addingAccount ? "Cancel sign-in" : "Add account"
-                            enabled: !panel.controller.busy || panel.controller.addingAccount
-                            Accessible.description: panel.controller.addingAccount ? "" : "Opens ChatGPT sign-in in your browser"
+                            enabled: !panel.controller.standalone && (!panel.controller.busy || panel.controller.addingAccount)
+                            Accessible.description: panel.controller.standalone ? "Open T3 Code to add an account."
+                                : panel.controller.addingAccount ? "" : "Opens ChatGPT sign-in in your browser"
                             onClicked: panel.controller.setup()
                         }
                         Item { Layout.fillWidth: true }

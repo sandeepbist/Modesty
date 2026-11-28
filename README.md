@@ -202,11 +202,12 @@ Hover over a meter to see when it resets.
 Turn on **Autopilot** and set **Switch at** to the percentage used that should
 trigger a switch. Autopilot picks the compatible account with the most headroom
 for the default model. When every eligible account reaches the threshold, it
-waits for T3 Code to report fresh headroom after a reset. The toggle and threshold
+waits for Codex CLI to report fresh headroom after a reset. The toggle and threshold
 are saved. Autopilot runs while Modesty and T3 Code are running, even with the
 panel closed.
 
-The panel requires Node.js 22 or newer, Codex CLI, and T3 Code running locally
+The panel requires Node.js 22 or newer and reads quotas through Codex CLI,
+including when T3 Code is closed. To add or switch accounts in T3 Code, open it
 with its CLI installed. Click **Add account**, then choose the ChatGPT account in
 your browser. Modesty registers it in T3 Code after you sign in and uses a
 separate Codex login that shares compatible thread history. Each account appears

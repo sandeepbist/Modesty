@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -133,11 +133,8 @@ const routingWrites = [];
 let allowDefaultWrite = true;
 let failedProbe = '';
 async function routingRpc(method, payload) {
-  if (method === 'server.getConfig') return routingConfig;
-  if (method === 'server.refreshProviders') {
-    assert.equal(payload.instanceId, failedProbe);
-    throw new Error('Could not refresh fixture quota');
-  }
+  if (method === 'server.getConfig') return { ...routingConfig, providers: routingConfig.providers.map(provider =>
+    provider.instanceId === failedProbe ? { ...provider, usageLimits: { ...provider.usageLimits, unavailable: true } } : provider) };
   routingWrites.push([method, payload]);
   if (method === 'server.updateSettings') {
     assert.deepEqual(Object.keys(payload.patch), ['defaultModelSelection']);
@@ -200,9 +197,10 @@ routingConfig.providers.find(p => p.instanceId === failedProbe).usageLimits.chec
 dashboard = await tick();
 assert.equal(dashboard.activeAccountId, 'third', 'A failed refresh prevents using a cached candidate');
 assert.equal(dashboard.accounts.find(p => p.id === failedProbe).status, 'stale');
+failedProbe = '';
 usage('main', 0);
 dashboard = await tick();
-assert.equal(dashboard.activeAccountId, 'main', 'Resume once T3 reports headroom after reset');
+assert.equal(dashboard.activeAccountId, 'main', 'Resume once Codex reports headroom after reset');
 
 allowDefaultWrite = false;
 const rejected = routingWrites.length;
@@ -234,7 +232,7 @@ try {
   writeFileSync(codex, `#!${process.execPath}
 const { createInterface } = require('node:readline');
 const { mkdirSync, writeFileSync } = require('node:fs');
-const { join } = require('node:path');
+const { basename, join } = require('node:path');
 const send = frame => console.log(JSON.stringify(frame));
 createInterface({ input: process.stdin }).on('line', line => {
   const { id, method } = JSON.parse(line);
@@ -246,8 +244,18 @@ createInterface({ input: process.stdin }).on('line', line => {
     writeFileSync(join(process.env.CODEX_HOME, 'auth.json'), '{}');
     send({ method: 'account/login/completed', params: { loginId: 'fixture', success: true } });
   }
-  if (method === 'account/read') send({ id, result: { account: { type: 'chatgpt', email: 'new@example.test' } } });
-  if (method === 'account/rateLimits/read') send({ id, result: { accountId: 'new-workspace' } });
+  const home = basename(process.env.CODEX_HOME);
+  if (method === 'account/read') {
+    if (process.env.CODEX_ACCESS_TOKEN) process.exit(2);
+    const email = home.startsWith('quota-') ? home + '@example.test' : 'new@example.test';
+    send({ id, result: { account: { type: 'chatgpt', email, planType: 'plus' } } });
+  }
+  if (method === 'account/rateLimits/read') {
+    send({ id, result: { accountId: 'new-workspace', rateLimits: {
+      primary: { usedPercent: home === 'quota-main' ? 12 : 34, windowDurationMins: 300, resetsAt: 2000000000 },
+      secondary: { usedPercent: 56, windowDurationMins: 10080, resetsAt: 2000040000 },
+    }, rateLimitResetCredits: { availableCount: 1, credits: [{ status: 'available', expiresAt: 2000001000 }] } } });
+  }
 });
 `, { mode: 0o700 });
   const providerInstances = { main: { config: { binaryPath: codex } } };
@@ -290,7 +298,47 @@ createInterface({ input: process.stdin }).on('line', line => {
   }, AbortSignal.any([cancel.signal, AbortSignal.timeout(10000)])), /Sign-in cancelled/);
   assert.deepEqual(Object.keys(providerInstances), ['main', id]);
   assert.deepEqual(readdirSync(join(temporary, 'modesty-codex-accounts')), [id]);
+
+  const userdata = join(temporary, 'userdata');
+  mkdirSync(userdata);
+  const preset = (home, shadowHomePath) => ({ driver: 'codex', config: { binaryPath: codex,
+    homePath: join(temporary, home), shadowHomePath } });
+  writeFileSync(join(userdata, 'settings.json'), JSON.stringify({ defaultModelSelection: { instanceId: 'backup' }, providerInstances: {
+    codex: preset('quota-main'),
+    backup: preset('quota-main', join(temporary, 'quota-backup')),
+    denied: { ...preset('quota-denied'), usageAccess: 'denied' },
+    disabled: { ...preset('quota-disabled'), enabled: false }
+  } }));
+  const disconnected = action => JSON.parse(execFileSync(process.execPath, [linked, action], {
+    env: { ...process.env, T3CODE_HOME: temporary, CODEX_ACCESS_TOKEN: 'ignored-fixture-token' },
+    encoding: 'utf8', timeout: 15000,
+  }));
+  for (const action of ['status', 'refresh']) {
+    const result = disconnected(action);
+    assert.equal(result.standalone, true);
+    assert.equal(result.activeAccountId, 'backup');
+    assert.deepEqual(result.threads, []);
+    assert.deepEqual(result.accounts.map(account => [account.id, account.email, account.windows[0]?.usedPercent]), [
+      ['codex', 'quota-main@example.test', 12], ['backup', 'quota-backup@example.test', 34], ['denied', '', undefined],
+    ]);
+    assert(result.accounts.every(account => !account.canSelect));
+    assert.deepEqual(result.accounts[0].windows.map(window => window.period), ['session', 'weekly']);
+    assert.equal(result.accounts[0].windows[0].resetsAt, 2000000000);
+    assert.equal(result.accounts[0].resetCredits, 1);
+    assert.equal(result.accounts[0].resetCreditExpiresAt, 2000001000);
+  }
+  assert.match(disconnected('switch-global').error, /Open T3 Code/);
+  const localBin = join(temporary, '.local', 'bin');
+  mkdirSync(localBin, { recursive: true });
+  symlinkSync(codex, join(localBin, 'codex'));
+  const cliOnly = JSON.parse(execFileSync(process.execPath, [linked, 'status'], {
+    env: { ...process.env, HOME: temporary, T3CODE_HOME: join(temporary, 'no-t3'), CODEX_HOME: join(temporary, 'quota-cli') },
+    encoding: 'utf8', timeout: 15000,
+  }));
+  assert.equal(cliOnly.standalone, true);
+  assert.deepEqual(cliOnly.accounts.map(account => account.email), ['quota-cli@example.test']);
+  assert.deepEqual(cliOnly.accounts[0].windows.map(window => window.period), ['session', 'weekly']);
 } finally {
   rmSync(temporary, { recursive: true });
 }
-console.log('PASS AI Accounts quotas, switching, Autopilot rotation, and browser enrollment');
+console.log('PASS AI Accounts quotas, switching, Autopilot rotation, browser enrollment, and direct Codex refresh');
