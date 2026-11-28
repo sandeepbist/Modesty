@@ -16,6 +16,9 @@ ShellRoot {
         id: fixture
         readonly property bool opened: IslandState.menu === "aiaccounts"
         property bool busy: false
+        property bool refreshing: false
+        property bool switchingThread: false
+        property bool switchingGlobal: false
         property bool addingAccount: false
         property string error: ""
         property string warning: ""
@@ -31,7 +34,8 @@ ShellRoot {
         property int switchCalls: 0
         property int refreshCalls: 0
         property int setupCalls: 0
-        property var threads: [{id: "t1", title: "Fixture thread", accountId: "a1", busy: false}, {id: "t2", title: "Second thread", accountId: "a2", busy: true}]
+        property var threads: [{id: "t1", title: "Fixture thread", accountId: "a1", busy: false}, {id: "t2", title: "Second thread", accountId: "a2", busy: true},
+            ...Array.from({length: 28}, (_, i) => ({id: "other-" + i, title: "A long thread title ".repeat(10) + i, project: "A long project name", accountId: "a1", busy: false}))]
         property var accounts: [
             {id: "a1", label: "Codex", email: "personal@example.test", plan: "Plus", status: "ready", updatedAt: Date.now()/1000, windows: [
                 {id: "primary", period: "session", label: "Session", usedPercent: 42, resetsAt: Date.now()/1000 + 3661},
@@ -50,8 +54,16 @@ ShellRoot {
             ], resetCredits: 3, canSwitch: true, canSelect: true}
         ]
         function refresh() { refreshCalls++; }
-        function selectThread(id) { threadId = id; }
-        function switchAccount(id) { switchCalls++; notice = "Switched to " + id; }
+        function selectThread(id) { threadId = id; error = ""; notice = ""; }
+        function switchAccount(id) {
+            switchCalls++;
+            if (threads.find(thread => thread.id === threadId).busy) {
+                error = "Wait for this thread to finish its current work.";
+                return;
+            }
+            threads = threads.map(thread => thread.id === threadId ? Object.assign({}, thread, {accountId: id}) : thread);
+            notice = "Switched to " + id;
+        }
         function switchGlobal(id) { globalSwitchCalls++; notice = "Default set to " + id; }
         function setAutopilot(enabled) { autopilotCalls++; autopilotEnabled = enabled; }
         function setThreshold(percent) { threshold = percent; }
@@ -73,16 +85,6 @@ ShellRoot {
         property Item panel: null
         name: "AccountsPanel"
         when: false
-        function chooseOption(index) {
-            const button = findChild(panel, "accounts-more");
-            button.clicked();
-            const menu = findChild(button, "accounts-options");
-            tryVerify(() => menu.opened, 1000);
-            verify(island.surface.popupInputRegion !== null, "Options menu shares the island input mask");
-            menu.itemAt(index).triggered();
-            menu.close();
-            tryVerify(() => !menu.visible, 1000);
-        }
         function stage() { return island.surface.diagnostics().stages.find(stage => stage.name === "clock"); }
         function openPanel() {
             AiAccounts.snapshot = {accounts: fixture.accounts, threads: fixture.threads, activeAccountId: fixture.activeAccountId};
@@ -142,17 +144,46 @@ ShellRoot {
             fixture.busy = true;
             verify(!backup.enabled, "Busy prevents duplicate switch");
             fixture.busy = false;
-            chooseOption(0);
+            const mode = findChild(panel, "accounts-thread-view");
+            mouseClick(mode);
             verify(threadPicker.visible, "Thread picker is available on demand");
-            backup.forceActiveFocus();
-            keyClick(Qt.Key_Space);
-            compare(fixture.switchCalls, 1, "Thread view switches only the selected thread");
-            fixture.threadId = "t2";
-            verify(!current.enabled, "Running target prevents switch");
+            compare(mode.label, "All accounts");
+            verify(island.surface.popupInputRegion === null, "Changing mode keeps input inside the island");
+            mouseClick(threadPicker);
+            const threadList = findChild(panel, "accounts-thread-list");
+            tryVerify(() => threadList.activeFocus && threadList.count === 30 && threadList.height > 0, 1000);
+            verify(threadList.height < threadList.contentHeight, "The thread list has a bounded scroll area");
+            verify(threadList.mapToItem(panel, threadList.width, threadList.height).y <= panel.viewportHeight,
+                "Thread list stays inside the panel viewport");
+            verify(island.surface.popupInputRegion === null, "The picker stays inside the island input region");
+            keyClick(Qt.Key_Down);
+            keyClick(Qt.Key_Return);
+            compare(fixture.threadId, "t2", "Keyboard selects a thread from the inline list");
+            verify(!threadList.visible);
+            const feedback = findChild(panel, "accounts-switch-feedback");
+            verify(feedback.visible && feedback.text.includes("idle"), "Busy threads show why the switch can wait");
+            tryVerify(() => stage().height >= stage().targetHeight - 2, 3000);
+            mouseClick(findChild(panel, "account-card-a1"), 24, 20);
+            compare(fixture.switchCalls, 1, "Clicking a row rechecks the thread with T3");
+            verify(fixture.error.includes("finish"), "A still-running thread reports the reason");
+            mouseClick(threadPicker);
+            wait(150);
+            mouseClick(threadList.itemAtIndex(0));
+            compare(fixture.threadId, "t1", "Clicking a list option selects it and closes the list");
+            tryVerify(() => stage().height >= stage().targetHeight - 2, 3000);
+            mouseClick(findChild(panel, "account-card-a2"), 24, 20);
+            compare(fixture.switchCalls, 2, "Clicking an account row switches the selected thread");
+            compare(panel.displayedAccountId, "a2");
+            verify(feedback.visible && feedback.text.includes("Switched"), "Confirmed switch appears in the panel");
+            mouseClick(threadPicker);
+            keyClick(Qt.Key_Escape);
+            verify(!threadList.visible && fixture.opened, "Escape closes the thread list before the panel");
             fixture.threadId = "missing";
             verify(!backup.enabled, "Missing target prevents switch");
             fixture.threadId = "t1";
-            chooseOption(0);
+            mode.forceActiveFocus();
+            keyClick(Qt.Key_Space);
+            verify(!threadPicker.visible, "Mode button returns to all accounts");
             const second = findChild(panel, "account-card-a2");
             fixture.accounts = fixture.accounts.map(account => Object.assign({}, account));
             compare(findChild(panel, "account-card-a2"), second);
@@ -176,7 +207,7 @@ ShellRoot {
             fixture.autopilotState = "Watching quota";
             verify(!findChild(panel, "accounts-autopilot-state").visible, "Normal Autopilot status stays quiet");
             fixture.pendingCount = 2;
-            compare(findChild(panel, "accounts-pending").text, "2 thread switches pending");
+            compare(findChild(panel, "accounts-pending").text, "2 threads left to switch");
             findChild(panel, "accounts-refresh").clicked();
             const add = findChild(panel, "accounts-setup");
             wait(160);

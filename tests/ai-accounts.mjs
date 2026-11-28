@@ -84,6 +84,8 @@ assert.equal(writes.length, 1);
 
 for (const status of ['running', 'preparing', 'waiting', 'queued']) {
   current = { ...snapshot, threads: [{ ...thread, status }, spare] };
+  const running = projectDashboard(config, current, 'work');
+  assert.equal(running.accounts.find(p => p.id === 'backup').threadSwitchReasons.work, '', 'Recheck busy snapshots on click');
   dashboard = await syncDashboard('switch', 'work', 'backup', rpc, shell);
   assert.match(dashboard.error, /finish its current work/);
 }
@@ -102,6 +104,10 @@ outcome = 'lost acknowledgement';
 dashboard = await syncDashboard('switch', 'work', 'backup', rpc, shell);
 assert.match(dashboard.notice, /Next turn uses backup/);
 assert.equal(writes.length, 3);
+current = snapshot;
+outcome = 'commit';
+dashboard = await syncDashboard('switch', 'work', 'backup', rpc, async full => full ? current : { threads: [spare] });
+assert.equal(dashboard.threads.find(t => t.id === 'work').accountId, 'backup', 'Recover a selected thread omitted by the compact snapshot');
 
 const routingConfig = structuredClone(config);
 routingConfig.settings = { defaultModelSelection: selection, projectSettingsOverrides: {
@@ -207,6 +213,16 @@ allowDefaultWrite = true;
 dashboard = await syncDashboard('switch-global', '', 'isolated', routingRpc, routingShell);
 assert.equal(dashboard.activeAccountId, 'isolated');
 assert(routingThreads.every(t => t.providerInstanceId !== 'isolated'), 'Leave incompatible histories on their original providers');
+routingThreads = Array.from({ length: 30 }, (_, index) => ({ ...thread, id: `batch-${index}`,
+  updatedAt: new Date(1000 * index).toISOString() }));
+routingThreads.push({ ...thread, id: 'still-running', status: 'running' });
+const beforeBatch = routingWrites.length;
+dashboard = await syncDashboard('switch-global', 'batch-0', 'backup', routingRpc, routingShell);
+const batchOrder = routingWrites.slice(beforeBatch + 1).map(([, payload]) => payload.threadId);
+assert.deepEqual(batchOrder.slice(0, 3), ['batch-0', 'batch-29', 'batch-28'], 'Prioritize the selected and most recent threads');
+assert.equal(batchOrder.length, 30, 'Switch all idle threads within the request when possible');
+assert.match(dashboard.notice, /30 threads switched/);
+assert.deepEqual(dashboard.pending, { target: 'backup', threads: { 'still-running': 'main' }, automatic: false });
 const temporary = mkdtempSync(join(tmpdir(), 'modesty-accounts-'));
 try {
   const linked = join(temporary, 'ai-accounts.mjs');

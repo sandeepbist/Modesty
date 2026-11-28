@@ -14,11 +14,13 @@ Rectangle {
     required property real now
     required property bool compact
     property bool threadView: false
+    signal switchRequested()
+    signal switchBlocked(string reason)
     readonly property string identity: account.email || (account.label || "").replace(/^codex\b\s*[-–:]?\s*/i, "") || "Account"
     readonly property bool inUse: threadView ? selectedThread?.accountId === account.id : controller.activeAccountId === account.id
     readonly property bool switchingAllowed: !controller.busy && !inUse && (threadView
-        ? !!selectedThread && !selectedThread.busy && !!account.canSwitch : !!account.canSelect)
-    readonly property string switchReason: threadView ? account.switchReason || "Switch this thread"
+        ? !!selectedThread && !!account.canSwitch : !!account.canSelect)
+    readonly property string switchReason: threadView ? account.switchReason || "Switch this thread to " + identity
         : account.selectReason || "Switch to " + identity
     readonly property string plan: account.status === "signed-out" ? "Signed out" : account.plan || ""
     readonly property bool hasCredits: Number.isFinite(account.resetCredits)
@@ -34,6 +36,23 @@ Rectangle {
 
     function resetTime(epoch): string {
         return Qt.formatDateTime(new Date(epoch * 1000), Preferences.use24Hour ? "ddd d MMM, HH:mm" : "ddd d MMM, h:mm AP");
+    }
+    function requestSwitch(): void {
+        if (!switchingAllowed) {
+            if (threadView && !controller.switchingThread && !inUse) switchBlocked(controller.busy ? "Wait for T3 Code to finish checking accounts."
+                : !selectedThread ? "Choose a recent thread first." : switchReason);
+            return;
+        }
+        switchRequested();
+        if (threadView) controller.switchAccount(account.id);
+        else controller.switchGlobal(account.id);
+    }
+
+    MouseArea {
+        anchors.fill: parent
+        enabled: row.threadView && !row.inUse
+        cursorShape: row.switchingAllowed ? Qt.PointingHandCursor : Qt.ArrowCursor
+        onClicked: row.requestSwitch()
     }
 
     GridLayout {
@@ -139,11 +158,7 @@ Rectangle {
                 icon: "swap_horiz"
                 label: row.switchReason
                 background: Theme.surfaceSolid
-                onClicked: {
-                    if (!row.switchingAllowed) return;
-                    if (row.threadView) row.controller.switchAccount(row.account.id);
-                    else row.controller.switchGlobal(row.account.id);
-                }
+                onClicked: row.requestSwitch()
             }
         }
     }

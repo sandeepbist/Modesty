@@ -25,6 +25,11 @@ export function selectable(thread) {
     thread.lineage?.kind !== 'subagent';
 }
 
+export function threadRecency(thread) {
+  return Math.max(timestamp(thread.lastVisitedAt) ?? 0, timestamp(thread.latestUserAuthoredMessageAt) ?? 0,
+    timestamp(thread.latestRunRequestedAt) ?? 0) || (timestamp(thread.updatedAt) ?? 0);
+}
+
 function accountReason(target) {
   if (!target?.enabled || !target.installed || target.availability === 'unavailable' || target.auth?.status !== 'authenticated') {
     return 'Enable and sign in to this provider in T3 Code.';
@@ -46,7 +51,7 @@ function selectionFor(target, selection) {
   return { instanceId: target.instanceId, model: model.slug };
 }
 
-function compatibilityReason(thread, current, target, settings) {
+export function compatibilityReason(thread, current, target, settings) {
   if (!thread) return 'Select a T3 Code thread first.';
   if (thread.providerInstanceId === target?.instanceId) return 'This thread already uses this account.';
   const reason = accountReason(target);
@@ -137,7 +142,7 @@ export async function switchThread(thread, target, call) {
   }
 }
 
-export async function switchWholeAccount(config, snapshot, targetId, pending, call, shell) {
+export async function switchWholeAccount(config, snapshot, targetId, pending, call, shell, selectedId) {
   const target = codexProviders(config).find(provider => provider.instanceId === targetId);
   const problem = accountReason(target);
   if (problem) return { config, snapshot, error: problem, pending: null };
@@ -159,21 +164,27 @@ export async function switchWholeAccount(config, snapshot, targetId, pending, ca
   }
 
   const { ready, deferred, skipped } = planMoves(config, snapshot, target, pending);
-  const batch = ready.slice(0, 12);
-  await Promise.all(batch.map(thread => switchThread(thread, target, call)));
-  if (batch.length) snapshot = await shell(true);
+  ready.sort((a, b) => Number(b.id === selectedId) - Number(a.id === selectedId) || threadRecency(b) - threadRecency(a));
+  const deadline = performance.now() + 8000;
+  let attempted = 0;
+  while (attempted < ready.length && performance.now() < deadline) {
+    const batch = ready.slice(attempted, attempted + 12);
+    await Promise.all(batch.map(thread => switchThread(thread, target, call)));
+    attempted += batch.length;
+  }
+  if (attempted) snapshot = await shell(true);
   const byId = new Map(list(snapshot.threads).map(thread => [thread.id, thread]));
-  const moved = batch.filter(thread => byId.get(thread.id)?.providerInstanceId === targetId).length;
-  const blocked = batch.filter(thread => {
+  const attemptedThreads = ready.slice(0, attempted);
+  const moved = attemptedThreads.filter(thread => byId.get(thread.id)?.providerInstanceId === targetId).length;
+  const blocked = attemptedThreads.filter(thread => {
     const current = byId.get(thread.id);
     return current?.providerInstanceId === thread.providerInstanceId && isBusy(current);
   });
-  const remaining = [...deferred, ...ready.slice(batch.length), ...blocked];
-  const failed = batch.length - moved - blocked.length;
+  const remaining = [...deferred, ...ready.slice(attempted), ...blocked];
+  const failed = attempted - moved - blocked.length;
   const notices = [];
   if (!pending) notices.push('Default account updated');
-  if (moved) notices.push(`${moved} switched`);
-  if (remaining.length) notices.push(`${remaining.length} pending`);
+  if (moved) notices.push(`${moved} ${moved === 1 ? 'thread' : 'threads'} switched`);
   const warnings = [];
   if (skipped) warnings.push(`${skipped} incompatible ${skipped === 1 ? 'thread' : 'threads'}`);
   if (failed) warnings.push(`${failed} unconfirmed ${failed === 1 ? 'switch' : 'switches'}`);

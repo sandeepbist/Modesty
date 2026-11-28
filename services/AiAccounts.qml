@@ -20,6 +20,9 @@ Singleton {
     property bool connected: false
     readonly property bool busy: operation !== ""
     readonly property bool addingAccount: operation === "add"
+    readonly property bool refreshing: operation === "status" || operation === "refresh"
+    readonly property bool switchingThread: operation === "switch"
+    readonly property bool switchingGlobal: operation === "switch-global"
     readonly property string activeAccountId: snapshot.activeAccountId || ""
     readonly property int pendingCount: pending ? Object.keys(pending.threads).length : 0
     readonly property string autopilotState: {
@@ -42,9 +45,10 @@ Singleton {
 
     onOpenedChanged: if (opened) request("status")
     function selectThread(id: string): void {
-        if (opened && !busy && threads.some(thread => thread.id === id)) {
+        if (opened && (!busy || refreshing) && threads.some(thread => thread.id === id)) {
             threadId = id;
             notice = "";
+            error = "";
         }
     }
     function refresh(): void { request("refresh"); }
@@ -124,7 +128,7 @@ Singleton {
         connected = received;
         if (connected) {
             snapshot = data;
-            threadId = data.threadId || "";
+            if (!data.threads.some(thread => thread.id === threadId)) threadId = data.threadId || "";
         } else {
             snapshot = Object.assign({}, snapshot, {accounts: snapshot.accounts.map(account => Object.assign({}, account, {
                 status: account.windows.length ? "stale" : account.status

@@ -13,14 +13,16 @@ FocusScope {
     objectName: "accounts-surface"
     property var controller: AiAccounts
     property bool threadView: false
+    property bool choosingThread: false
+    property string switchFeedback: ""
     property real now: Date.now() / 1000
-    readonly property var selectedThread: (controller.threads || []).find(thread => thread.id === controller.threadId) || null
+    readonly property var threads: controller.threads || []
+    readonly property string selectedThreadId: controller.threadId || ""
+    readonly property var selectedThread: threads.find(thread => thread.id === selectedThreadId) || null
     readonly property var accounts: controller.accounts || []
     readonly property string displayedAccountId: (threadView ? selectedThread?.accountId : controller.activeAccountId) || ""
     readonly property bool compact: width < 430
     readonly property real viewportHeight: Math.min(height, parent?.viewportHeight ?? height)
-    readonly property Item popupInputRegion: options.visible ? options.contentItem.parent
-        : threadPicker.popup.visible ? threadPicker.popup.contentItem.parent : null
 
     readonly property string automationStatus: controller.autopilotState === "Watching quota" ? "" : controller.autopilotState
     Accessible.role: Accessible.Pane
@@ -38,17 +40,27 @@ FocusScope {
     function threadTitle(thread): string {
         return (thread.title || "Untitled thread") + (thread.project ? " · " + thread.project : "");
     }
-    function closePopups(): void {
-        options.close();
-        threadPicker.popup.close();
+    function setThreadPicker(open: bool): void {
+        choosingThread = open;
+        if (open) {
+            scroll.contentY = 0;
+            threadList.currentIndex = Math.max(0, threads.findIndex(thread => thread.id === selectedThreadId));
+            threadList.positionViewAtIndex(threadList.currentIndex, ListView.Contain);
+            threadList.forceActiveFocus();
+        } else if (threadView) threadPicker.forceActiveFocus();
+    }
+    function chooseThread(id: string): void {
+        controller.selectThread(id);
+        setThreadPicker(false);
     }
     function measure(): void {
         if (controller.opened) IslandState.measurePanel("aiaccounts", implicitHeight);
     }
     onAccountsChanged: arrangeAccounts()
     onDisplayedAccountIdChanged: arrangeAccounts()
+    onSelectedThreadIdChanged: switchFeedback = ""
     onImplicitHeightChanged: Qt.callLater(measure)
-    onEnabledChanged: if (!enabled) closePopups()
+    onEnabledChanged: if (!enabled) choosingThread = false
     Component.onCompleted: {
         arrangeAccounts();
         Qt.callLater(measure);
@@ -58,15 +70,19 @@ FocusScope {
         function onOpenedChanged() {
             if (panel.controller.opened) {
                 panel.threadView = false;
+                panel.switchFeedback = "";
                 panel.now = Date.now() / 1000;
                 scroll.contentY = 0;
                 Qt.callLater(panel.measure);
-            } else panel.closePopups();
+            } else panel.choosingThread = false;
         }
     }
     Timer { interval: 1000; running: panel.controller.opened; repeat: true; onTriggered: panel.now = Date.now() / 1000 }
     Keys.onPressed: event => {
-        if (event.key === Qt.Key_R && (event.modifiers & Qt.ControlModifier)) {
+        if (event.key === Qt.Key_Escape && panel.choosingThread) {
+            panel.setThreadPicker(false);
+            event.accepted = true;
+        } else if (event.key === Qt.Key_R && (event.modifiers & Qt.ControlModifier)) {
             if (!panel.controller.busy) panel.controller.refresh();
             event.accepted = true;
         }
@@ -86,45 +102,73 @@ FocusScope {
             id: content
             width: scroll.width
             spacing: 8
-            ComboBox {
+            ItemDelegate {
                 id: threadPicker
                 visible: panel.threadView
                 objectName: "accounts-thread-selector"
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 implicitHeight: 36
-                model: panel.controller.threads || []
-                textRole: "title"; valueRole: "id"
-                currentIndex: (panel.controller.threads || []).findIndex(thread => thread.id === panel.controller.threadId)
-                displayText: panel.selectedThread ? panel.threadTitle(panel.selectedThread) : "Choose a recent thread"
-                enabled: !panel.controller.busy && count > 0
-                focusPolicy: Qt.StrongFocus
-                Accessible.name: "Target T3 Code thread"
-                onActivated: panel.controller.selectThread(currentValue)
-                contentItem: PanelText { text: threadPicker.displayText; verticalAlignment: Text.AlignVCenter; leftPadding: 14; rightPadding: 32; font.pixelSize: Tokens.textSize(13) }
-                background: Rectangle { radius: Tokens.fieldRadius; color: Theme.surfaceSolid; border.width: 1; border.color: threadPicker.activeFocus ? Theme.accent : Theme.withAlpha(Theme.text, .1) }
-                indicator: PanelText { x: threadPicker.width - width - 14; anchors.verticalCenter: parent.verticalCenter; text: "⌄"; color: Theme.subtext }
-                popup: Popup {
-                    popupType: Popup.Item
-                    y: threadPicker.height + 5; width: threadPicker.width
-                    padding: 5
-                    implicitHeight: Math.min(240, threadList.contentHeight + 10)
-                    background: Rectangle { radius: Tokens.fieldRadius; color: Theme.surfaceSolid; border.width: 1; border.color: Theme.withAlpha(Theme.text, .15) }
-                    contentItem: ListView {
-                        id: threadList
-                        clip: true
-                        model: threadPicker.popup.visible ? threadPicker.delegateModel : null
-                        currentIndex: threadPicker.highlightedIndex
-                        ScrollBar.vertical: ScrollBar {}
+                leftPadding: 12
+                rightPadding: 10
+                text: panel.selectedThread ? panel.threadTitle(panel.selectedThread)
+                    : panel.threads.length ? "Choose a recent thread" : "No recent Codex threads"
+                enabled: panel.threads.length > 0 && (!panel.controller.busy || panel.controller.refreshing)
+                Accessible.description: "Target T3 Code thread"
+                onClicked: panel.setThreadPicker(!panel.choosingThread)
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                contentItem: RowLayout {
+                    spacing: 8
+                    PanelText { Layout.fillWidth: true; text: threadPicker.text; font.pixelSize: Tokens.textSize(13) }
+                    Icon {
+                        icon: "expand_more"; size: 16; color: Theme.subtext
+                        rotation: panel.choosingThread ? 180 : 0
+                        Behavior on rotation { NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
                     }
                 }
+                background: Rectangle {
+                    radius: Tokens.fieldRadius
+                    color: threadPicker.pressed ? Theme.accentLow : Theme.surfaceSolid
+                    border.width: 1
+                    border.color: threadPicker.activeFocus ? Theme.accent : Theme.withAlpha(Theme.text, .1)
+                    Behavior on color { ColorAnimation { duration: Tokens.animFast } }
+                }
+            }
+            ListView {
+                id: threadList
+                objectName: "accounts-thread-list"
+                visible: panel.threadView && panel.choosingThread
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(5, count) * 34
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                keyNavigationEnabled: true
+                model: visible ? panel.threads : []
+                ScrollBar.vertical: ScrollBar {}
+                Keys.onReturnPressed: if (currentItem) panel.chooseThread(currentItem.modelData.id)
+                Keys.onEnterPressed: if (currentItem) panel.chooseThread(currentItem.modelData.id)
+                Keys.onSpacePressed: if (currentItem) panel.chooseThread(currentItem.modelData.id)
                 delegate: ItemDelegate {
+                    id: threadOption
                     required property var modelData
                     required property int index
-                    width: threadPicker.width - 10
-                    implicitHeight: 44
-                    highlighted: threadPicker.highlightedIndex === index
-                    contentItem: PanelText { text: panel.threadTitle(modelData) + (modelData.busy ? " · Busy" : ""); verticalAlignment: Text.AlignVCenter }
-                    background: Rectangle { radius: 8; color: parent.highlighted ? Theme.accentLow : "transparent" }
+                    objectName: "accounts-thread-" + modelData.id
+                    width: threadList.width - (threadList.contentHeight > threadList.height ? 8 : 0)
+                    height: 34
+                    text: panel.threadTitle(modelData)
+                    highlighted: threadList.currentIndex === index
+                    onClicked: panel.chooseThread(modelData.id)
+                    contentItem: RowLayout {
+                        spacing: 8
+                        PanelText { Layout.fillWidth: true; text: threadOption.text; font.pixelSize: Tokens.textSize(13) }
+                        PanelText { visible: threadOption.modelData.busy; text: "Busy"; color: Theme.subtext; font.pixelSize: Tokens.captionSize }
+                    }
+                    background: Rectangle {
+                        radius: Tokens.fieldRadius
+                        color: threadOption.highlighted || threadOption.pressed ? Theme.accentLow
+                            : threadOption.hovered ? Theme.withAlpha(Theme.text, .055) : "transparent"
+                        Behavior on color { ColorAnimation { duration: Tokens.animFast } }
+                    }
                 }
             }
 
@@ -146,9 +190,24 @@ FocusScope {
                 wrapMode: Text.WordWrap
                 Accessible.role: Accessible.StatusBar
             }
+            PanelText {
+                objectName: "accounts-switch-feedback"
+                Layout.fillWidth: true
+                Layout.leftMargin: 12; Layout.rightMargin: 12
+                visible: !panel.choosingThread && !panel.controller.error && !!text
+                text: panel.controller.switchingThread ? "Switching thread…"
+                    : panel.controller.switchingGlobal ? "Switching accounts…"
+                    : panel.switchFeedback || panel.controller.notice
+                        || (panel.threadView && panel.selectedThread?.busy ? "Switch available when the thread is idle." : "")
+                color: Theme.subtext
+                font.pixelSize: Tokens.captionSize
+                wrapMode: Text.WordWrap
+                Accessible.role: Accessible.StatusBar
+            }
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 3
+                visible: !panel.choosingThread
                 RowLayout {
                     Layout.fillWidth: true
                     Layout.leftMargin: 8
@@ -171,6 +230,8 @@ FocusScope {
                         selectedThread: panel.selectedThread
                         threadView: panel.threadView
                         now: panel.now
+                        onSwitchBlocked: reason => panel.switchFeedback = reason
+                        onSwitchRequested: panel.switchFeedback = ""
                     }
                 }
             }
@@ -218,10 +279,10 @@ FocusScope {
                         IconButton {
                             id: refreshButton
                             objectName: "accounts-refresh"
-                            readonly property bool spinning: panel.controller.busy && panel.controller.opened && !Tokens.reducedMotion
+                            readonly property bool spinning: panel.controller.refreshing && panel.controller.opened && !Tokens.reducedMotion
                             icon: spinning ? "" : "refresh"
                             color: Theme.subtext
-                            label: panel.controller.busy ? "Refreshing accounts" : "Refresh accounts"
+                            label: panel.controller.refreshing ? "Refreshing accounts" : "Refresh accounts"
                             enabled: !panel.controller.busy
                             onClicked: panel.controller.refresh()
                             Icon {
@@ -234,32 +295,15 @@ FocusScope {
                             }
                         }
                         IconButton {
-                            id: moreButton
-                            objectName: "accounts-more"; icon: "more_horiz"; color: Theme.subtext
-                            label: "Account options"
-                            onClicked: options.open()
-                            Menu {
-                                id: options
-                                objectName: "accounts-options"
-                                popupType: Popup.Item
-                                modal: true
-                                width: Math.max(180, threadOption.implicitContentWidth + 32)
-                                x: moreButton.width - width
-                                y: -height - 4
-                                padding: 4
-                                enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Tokens.animFast } }
-                                exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Tokens.animFast } }
-                                background: Rectangle { color: Theme.surfaceSolid; radius: Tokens.fieldRadius; border.color: Theme.withAlpha(Theme.text, .1) }
-                                OptionsItem {
-                                    id: threadOption
-                                    objectName: "accounts-thread-view"
-                                    text: panel.threadView ? "All accounts" : "Switch one thread"
-                                    onTriggered: {
-                                        panel.threadView = !panel.threadView;
-                                        scroll.contentY = 0;
-                                    }
-                                }
-
+                            objectName: "accounts-thread-view"
+                            icon: panel.threadView ? "groups" : "forum"
+                            label: panel.threadView ? "All accounts" : "Switch one thread"
+                            color: Theme.subtext
+                            onClicked: {
+                                panel.threadView = !panel.threadView;
+                                panel.choosingThread = false;
+                                panel.switchFeedback = "";
+                                scroll.contentY = 0;
                             }
                         }
                     }
@@ -305,7 +349,7 @@ FocusScope {
                 Layout.fillWidth: true
                 Layout.leftMargin: 12; Layout.rightMargin: 12
                 visible: (panel.controller.pendingCount || 0) > 0
-                text: panel.controller.pendingCount + (panel.controller.pendingCount === 1 ? " thread switch pending" : " thread switches pending")
+                text: panel.controller.pendingCount + (panel.controller.pendingCount === 1 ? " thread left to switch" : " threads left to switch")
                 color: Theme.subtext
                 font.pixelSize: Tokens.captionSize
                 wrapMode: Text.WordWrap
@@ -328,12 +372,4 @@ FocusScope {
         }
     }
 
-    component OptionsItem: MenuItem {
-        id: menuItem
-        implicitHeight: 34
-        leftPadding: 12
-        rightPadding: 12
-        contentItem: PanelText { text: menuItem.text; verticalAlignment: Text.AlignVCenter }
-        background: Rectangle { color: menuItem.highlighted ? Theme.accentLow : "transparent"; radius: Tokens.fieldRadius }
-    }
 }

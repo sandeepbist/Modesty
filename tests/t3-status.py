@@ -37,6 +37,10 @@ with tempfile.TemporaryDirectory() as directory:
         with patch.object(Path, 'read_bytes', return_value=b't3code apps/server'):
             result = reader.snapshot(folder)
         assert result['available'] and result['tasks'] == [dict(id='agent',turn='current',provider='Codex',waiting=True)], result
+        c.execute('ALTER TABLE orchestration_v2_projection_provider_threads ADD COLUMN driver TEXT')
+        c.execute("UPDATE orchestration_v2_projection_provider_threads SET provider='modesty_fixture', driver='codex' WHERE provider_thread_id='agent'")
+        c.commit()
+        assert reader.v2_snapshot(c, '2026-01-01T00:00:00Z')['tasks'] == result['tasks']
         c.execute("UPDATE orchestration_v2_projection_runtime_requests SET status='resolved'")
         c.execute("UPDATE orchestration_v2_projection_provider_turns SET status='failed',completed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE provider_turn_id='current'")
         c.commit()

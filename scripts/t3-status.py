@@ -58,14 +58,16 @@ def snapshot(directory=None):
 
 
 LABELS = {'codex': 'Codex', 'claude': 'Claude', 'claude-code': 'Claude',
-          'claudeCode': 'Claude', 'gemini': 'Gemini', 'opencode': 'OpenCode',
+          'claudeCode': 'Claude', 'claudeAgent': 'Claude', 'gemini': 'Gemini', 'opencode': 'OpenCode',
           'openrouter': 'OpenRouter', 'cursor': 'Cursor'}
 
 
 def v2_snapshot(connection, started):
     # Query only task metadata. Prompt, message and credential columns stay unread.
-    rows = connection.execute('''
-        SELECT p.provider_thread_id, p.provider, turn.provider_turn_id,
+    columns = connection.execute('PRAGMA table_info(orchestration_v2_projection_provider_threads)')
+    provider_kind = 'COALESCE(p.driver, p.provider)' if any(column[1] == 'driver' for column in columns) else 'p.provider'
+    rows = connection.execute(f'''
+        SELECT p.provider_thread_id, {provider_kind}, turn.provider_turn_id,
                EXISTS(SELECT 1 FROM orchestration_v2_projection_runtime_requests r
                       WHERE r.provider_turn_id=turn.provider_turn_id
                         AND r.status NOT IN ('resolved','cancelled','failed')) AS waiting

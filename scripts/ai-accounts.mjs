@@ -9,8 +9,8 @@ import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual, promisify } from 'node:util';
 import { addAccount } from './ai-account-login.mjs';
 import {
-  autopilotDecision, canReadQuota, chatGptEmail, codexProviders, globalReason, isBusy, list, selectable,
-  switchReason, switchThread, switchWholeAccount, timestamp,
+  autopilotDecision, canReadQuota, chatGptEmail, codexProviders, compatibilityReason, globalReason, isBusy, list, selectable,
+  switchReason, switchThread, switchWholeAccount, threadRecency, timestamp,
 } from './ai-account-routing.mjs';
 
 const exec = promisify(execFile);
@@ -56,7 +56,7 @@ export function projectDashboard(config, snapshot, selectedId, now = Date.now() 
   const activeAccountId = byId.get(config.settings?.defaultModelSelection?.instanceId)?.instanceId ?? '';
   const projects = new Map(list(snapshot.projects).map(p => [p.id, p.title]));
   const recent = snapshot.threads.filter(t => selectable(t) && byId.has(t.providerInstanceId));
-  recent.sort((a, b) => (timestamp(b.lastVisitedAt ?? b.updatedAt) ?? 0) - (timestamp(a.lastVisitedAt ?? a.updatedAt) ?? 0));
+  recent.sort((a, b) => threadRecency(b) - threadRecency(a));
   const thread = recent.find(t => t.id === selectedId) ?? (recent.length === 1 ? recent[0] : null);
   const visibleThreads = recent.slice(0, 30);
   if (thread && !visibleThreads.includes(thread)) visibleThreads[visibleThreads.length - 1] = thread;
@@ -78,7 +78,7 @@ export function projectDashboard(config, snapshot, selectedId, now = Date.now() 
       const status = signedOut ? 'signed-out' : stale ? 'stale' : windows.length ? 'ready' : 'unavailable';
       const selectReason = globalReason(p, activeAccountId);
       const threadSwitchReasons = Object.fromEntries(visibleThreads.map(t =>
-        [t.id, switchReason(t, byId.get(t.providerInstanceId), p, config.settings)]));
+        [t.id, compatibilityReason(t, byId.get(t.providerInstanceId), p, config.settings)]));
       return { id: p.instanceId, label: name(p.displayName, 'Codex'), email: name(p.auth?.email),
         plan: name(p.auth?.label).replace(/^ChatGPT\b\s*/i, '').replace(/\s*Subscription$/i, ''),
         status, updatedAt, windows, available: p.availability !== 'unavailable', canSelect: !selectReason, selectReason,
@@ -194,6 +194,8 @@ export async function syncDashboard(action, selectedId, accountId, call, shell, 
     }
   }
   if (action === 'switch') {
+    const needsFullSnapshot = !list(snapshot.threads).some(t => t.id === selectedId);
+    if (needsFullSnapshot && selectedId) snapshot = await shell(true);
     const thread = list(snapshot.threads).find(t => selectable(t) && t.id === selectedId);
     const find = id => codexProviders(config).find(p => p.instanceId === id);
     const current = find(thread?.providerInstanceId);
@@ -201,16 +203,17 @@ export async function syncDashboard(action, selectedId, accountId, call, shell, 
     error = current ? switchReason(thread, current, target, config.settings) : 'Choose a local Codex thread.';
     if (!error) {
       await switchThread(thread, target, call);
-      snapshot = await shell();
-      const switched = list(snapshot.threads).some(t => t.id === thread.id && t.providerInstanceId === target.instanceId);
-      if (switched) {
+      snapshot = await shell(needsFullSnapshot);
+      const updated = list(snapshot.threads).find(t => t.id === thread.id);
+      if (updated?.providerInstanceId === target.instanceId) {
         notice = `Next turn uses ${name(target.displayName, 'the selected account')}.`;
         if (pending?.threads[thread.id]) {
           const threads = { ...pending.threads };
           delete threads[thread.id];
           pending = Object.keys(threads).length ? { ...pending, threads } : null;
         }
-      } else error = 'T3 Code has not confirmed the switch. Refresh before trying again.';
+      } else error = (updated && switchReason(updated, find(updated.providerInstanceId), target, config.settings))
+        || 'T3 Code has not confirmed the switch. Refresh before trying again.';
     }
   }
   const currentDecision = () => {
@@ -227,7 +230,7 @@ export async function syncDashboard(action, selectedId, accountId, call, shell, 
   if (targetId) {
     const continuing = action === 'tick' && !decision.target;
     const automatic = continuing ? pending.automatic === true : action === 'tick';
-    const result = await switchWholeAccount(config, snapshot, targetId, continuing ? pending : null, call, shell);
+    const result = await switchWholeAccount(config, snapshot, targetId, continuing ? pending : null, call, shell, selectedId);
     ({ config, snapshot } = result);
     if (!result.error || continuing) pending = result.pending ? { ...result.pending, automatic } : null;
     error = result.error || error;
