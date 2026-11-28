@@ -191,10 +191,20 @@ reinstall preserves a previous opt-in.
 
 ### AI Accounts in T3 Code
 
-**Super + Alt + A** opens AI Accounts on the focused monitor. Choose a T3 Code
-thread to see which login it uses. **Switch account** selects the login for
-that thread's next turn. The thread must be idle. It keeps its model and options.
-Modesty reads account and quota data from the running local T3 Code server.
+**Super + Alt + A** opens AI Accounts on the focused monitor. Use the swap
+button beside an account to set it as the T3 Code default and move compatible
+existing Codex threads. Busy threads switch once idle. Existing threads keep
+their model and options, and project-specific defaults still apply to new threads
+in those projects. Open the thread picker for a one-thread switch. Expand an
+account to see its quota windows, reset times, and reset credits.
+
+Turn on **Autopilot** and set **Switch at** to the percentage used that should
+trigger a switch. Autopilot picks the compatible account with the most headroom
+for the default model. When every eligible account reaches the threshold, it
+waits for T3 Code to report fresh headroom after a reset. The toggle and threshold
+are saved. Autopilot runs while Modesty and T3 Code are running, even with the
+panel closed.
+
 The panel requires Node.js 22 or newer and the T3 CLI from the desktop app.
 
 To add a second account with a CLI login:
@@ -210,9 +220,9 @@ To add a second account with a CLI login:
    **Configure manually**. Set **CODEX_HOME path** to the same home as your
    primary provider, usually `~/.codex`. Set **Shadow home path** to
    `~/.codex-personal`.
-3. Open AI Accounts and refresh. Choose a thread, then click **Switch account**
-   on the account you want. T3 Code can keep the thread's Codex history when
-   both providers share the same home. Each shadow home keeps its own login.
+3. Open AI Accounts and refresh. Use the swap button beside the account you want.
+   T3 Code keeps the thread's Codex history when both providers share the same
+   home. Each shadow home keeps its own login.
 
 The panel shows the quota windows and reset credits T3 Code reports. A
 T3-managed ChatGPT connection may show usage only in ChatGPT settings. Use a

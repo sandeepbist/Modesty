@@ -58,7 +58,7 @@ assert.equal(writes.length, 1);
 for (const status of ['running', 'preparing', 'waiting', 'queued']) {
   current = { ...snapshot, threads: [{ ...thread, status }, spare] };
   dashboard = await syncDashboard('switch', 'work', 'backup', rpc, shell);
-  assert.match(dashboard.error, /finish its current turn/);
+  assert.match(dashboard.error, /finish its current work/);
 }
 current = snapshot;
 dashboard = await syncDashboard('switch', 'work', 'isolated', rpc, shell);
@@ -75,6 +75,110 @@ outcome = 'lost acknowledgement';
 dashboard = await syncDashboard('switch', 'work', 'backup', rpc, shell);
 assert.match(dashboard.notice, /Next turn uses backup/);
 assert.equal(writes.length, 3);
+
+const routingConfig = structuredClone(config);
+routingConfig.settings = { defaultModelSelection: selection, projectSettingsOverrides: {
+  protected: { providerInstances: { backup: { enabled: false } } },
+} };
+routingConfig.providers.push(makeAccount('third'));
+const usage = (id, used, reset = resetsAt) => {
+  const provider = routingConfig.providers.find(provider => provider.instanceId === id);
+  provider.usageLimits = { checkedAt, windows: [
+    { id: 'primary', usedPercent: used, resetsAt: reset },
+    { id: 'individual', usedPercent: 100 },
+    { id: 'specific', modelIds: ['different-model'], usedPercent: 100 },
+  ] };
+};
+usage('main', 85);
+usage('backup', 10);
+usage('third', 15);
+usage('isolated', 0);
+let routingThreads = [{ ...thread }, { ...spare, pendingBackgroundTasks: [{ taskId: 'job' }] },
+  { ...thread, id: 'protected', projectId: 'protected' }, { ...thread, id: 'archived', archivedAt: checkedAt },
+  { ...thread, id: 'workflow', workflowRun: {} }];
+const routingWrites = [];
+let allowDefaultWrite = true;
+let failedProbe = '';
+async function routingRpc(method, payload) {
+  if (method === 'server.getConfig') return routingConfig;
+  if (method === 'server.refreshProviders') {
+    assert.equal(payload.instanceId, failedProbe);
+    throw new Error('Could not refresh fixture quota');
+  }
+  routingWrites.push([method, payload]);
+  if (method === 'server.updateSettings') {
+    assert.deepEqual(Object.keys(payload.patch), ['defaultModelSelection']);
+    if (allowDefaultWrite) Object.assign(routingConfig.settings, payload.patch);
+  } else {
+    assert.equal(method, 'orchestration.dispatchCommand');
+    assert.equal(payload.type, 'provider.switch');
+    routingThreads = routingThreads.map(t => t.id === payload.threadId ?
+      { ...t, providerInstanceId: payload.modelSelection.instanceId, modelSelection: payload.modelSelection } : t);
+  }
+}
+const routingShell = async full => ({ threads: full ? routingThreads : [], projects: [] });
+const tick = (options = {}) => syncDashboard('tick', '', '', routingRpc, routingShell,
+  { autopilot: true, threshold: 85, ...options });
+dashboard = await tick({ autopilot: false });
+assert.equal(dashboard.activeAccountId, 'main');
+assert.equal(routingWrites.length, 0, 'Opt-in is required to rotate');
+dashboard = await tick({ threshold: 90 });
+assert.equal(dashboard.activeAccountId, 'main', 'Current reading below threshold');
+dashboard = await tick();
+assert.equal(dashboard.activeAccountId, 'backup', 'Choose the compatible account with the most headroom');
+assert.deepEqual(routingConfig.settings.defaultModelSelection, { ...selection, instanceId: 'backup' });
+assert.deepEqual(dashboard.pending, { target: 'backup', threads: { spare: 'main' }, automatic: true });
+assert.equal(routingThreads[0].providerInstanceId, 'backup');
+assert.equal(routingThreads[1].providerInstanceId, 'main');
+assert(routingThreads.slice(2).every(t => t.providerInstanceId === 'main'));
+routingThreads[1].pendingBackgroundTasks = [];
+const queued = dashboard.pending;
+dashboard = await tick({ pending: queued, autopilot: false });
+assert.equal(dashboard.pending, null);
+assert.equal(routingThreads[1].providerInstanceId, 'main', 'Turning off Autopilot cancels deferred automatic switches');
+usage('backup', 90);
+usage('third', 90);
+dashboard = await tick({ pending: queued });
+assert.deepEqual(dashboard.pending, queued, 'Wait for headroom before applying deferred automatic switches');
+assert.equal(routingThreads[1].providerInstanceId, 'main');
+usage('backup', 10);
+usage('third', 15);
+dashboard = await tick({ pending: queued });
+assert.equal(dashboard.pending, null);
+assert.equal(routingThreads[1].providerInstanceId, 'backup', 'Move the deferred thread once idle');
+
+usage('backup', 95);
+dashboard = await tick();
+assert.equal(dashboard.activeAccountId, 'third');
+usage('third', 91);
+const atLimit = routingWrites.length;
+dashboard = await tick();
+assert.equal(dashboard.autopilotState, 'Waiting for quota reset');
+assert.equal(dashboard.autopilotResetAt, Math.floor(Date.parse(resetsAt) / 1000));
+assert.equal(routingWrites.length, atLimit);
+usage('main', 0, new Date(Date.now() - 1000).toISOString());
+dashboard = await tick();
+assert.equal(dashboard.autopilotState, 'Waiting for fresh quota');
+assert.equal(routingWrites.length, atLimit, 'Elapsed reset time alone does not qualify an account');
+usage('main', 0);
+failedProbe = 'main';
+routingConfig.providers.find(p => p.instanceId === failedProbe).usageLimits.checkedAt = new Date(Date.now() - 90000).toISOString();
+dashboard = await tick();
+assert.equal(dashboard.activeAccountId, 'third', 'A failed refresh prevents using a cached candidate');
+assert.equal(dashboard.accounts.find(p => p.id === failedProbe).status, 'stale');
+usage('main', 0);
+dashboard = await tick();
+assert.equal(dashboard.activeAccountId, 'main', 'Resume once T3 reports headroom after reset');
+
+allowDefaultWrite = false;
+const rejected = routingWrites.length;
+dashboard = await syncDashboard('switch-global', '', 'backup', routingRpc, routingShell);
+assert.match(dashboard.error, /did not confirm the new default/);
+assert.equal(routingWrites.length, rejected + 1, 'Never move threads before the default is confirmed');
+allowDefaultWrite = true;
+dashboard = await syncDashboard('switch-global', '', 'isolated', routingRpc, routingShell);
+assert.equal(dashboard.activeAccountId, 'isolated');
+assert(routingThreads.every(t => t.providerInstanceId !== 'isolated'), 'Leave incompatible histories on their original providers');
 const temporary = mkdtempSync(join(tmpdir(), 'modesty-accounts-'));
 try {
   const linked = join(temporary, 'ai-accounts.mjs');
@@ -84,4 +188,4 @@ try {
 } finally {
   rmSync(temporary, { recursive: true });
 }
-console.log('PASS AI Accounts quota projection, switch guards, model preservation, and read-back');
+console.log('PASS AI Accounts quota projection, account switching, deferred threads, and Autopilot rotation');
