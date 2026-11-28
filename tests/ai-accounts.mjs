@@ -201,13 +201,15 @@ try {
   const codex = join(temporary, 'codex');
   writeFileSync(codex, `#!${process.execPath}
 const { createInterface } = require('node:readline');
-const { writeFileSync } = require('node:fs');
+const { mkdirSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 const send = frame => console.log(JSON.stringify(frame));
 createInterface({ input: process.stdin }).on('line', line => {
   const { id, method } = JSON.parse(line);
   if (method === 'initialize') send({ id, result: {} });
   if (method === 'account/login/start') {
+    mkdirSync(join(process.env.CODEX_HOME, 'skills'));
+    writeFileSync(join(process.env.CODEX_HOME, 'state_5.sqlite'), 'login runtime state');
     send({ id, result: { type: 'chatgpt', loginId: 'fixture', authUrl: 'https://auth.openai.com/oauth/authorize' } });
     writeFileSync(join(process.env.CODEX_HOME, 'auth.json'), '{}');
     send({ method: 'account/login/completed', params: { loginId: 'fixture', success: true } });
@@ -227,6 +229,7 @@ createInterface({ input: process.stdin }).on('line', line => {
       assert.deepEqual(payload.patch, {});
       const { operation, instanceId, instance } = payload.providerInstanceMutation;
       assert.equal(operation, 'create');
+      assert.deepEqual(readdirSync(instance.config.shadowHomePath), ['auth.json']);
       providerInstances[instanceId] = instance;
       return { providerInstances };
     });

@@ -60,9 +60,10 @@ export function projectDashboard(config, snapshot, selectedId, now = Date.now() 
         [t.id, switchReason(t, byId.get(t.providerInstanceId), p, config.settings)]));
       return { id: p.instanceId, label: name(p.displayName, 'Codex'), email: name(p.auth?.email),
         plan: name(p.auth?.label).replace(/^ChatGPT\b\s*/i, '').replace(/\s*Subscription$/i, ''),
-        status, updatedAt, windows, canSelect: !selectReason, selectReason,
+        status, updatedAt, windows, available: p.availability !== 'unavailable', canSelect: !selectReason, selectReason,
         quotaHint: limits?.needsUsageAccess ? 'Allow usage access for this provider in T3 Code.'
-          : p.auth?.subscriptionSharing ? 'See limits in this account’s ChatGPT usage settings.' : '',
+          : p.auth?.subscriptionSharing ? 'See limits in this account’s ChatGPT usage settings.'
+          : p.availability === 'unavailable' ? 'T3 Code could not load this account.' : '',
         resetCredits: signedOut ? null : limits?.resetCredits?.availableCount ?? null,
         resetCreditExpiresAt: signedOut ? null : timestamp(limits?.resetCredits?.nextExpiresAt),
         threadSwitchReasons };
@@ -242,7 +243,12 @@ async function run(action, selectedId, accountId, options, base) {
         AbortSignal.any([cancel.signal, AbortSignal.timeout(600000)]));
       return await withT3(base, [], async (call, shell) => {
         await call('server.refreshProviders', { instanceId: id, fresh: true }).catch(() => {});
-        return syncDashboard('status', selectedId, '', call, shell, options);
+        const dashboard = await syncDashboard('status', selectedId, '', call, shell, options);
+        const added = dashboard.accounts.find(account => account.id === id);
+        if (!added?.available) {
+          dashboard.warning = 'Signed in, but T3 Code could not load the new account.';
+        }
+        return dashboard;
       }).catch(() => ({ error: 'Account added. Refresh when T3 Code is ready.' }));
     } finally {
       process.off('SIGTERM', stop);

@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { access, chmod, constants, mkdir, rm } from 'node:fs/promises';
+import { access, chmod, constants, mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -79,11 +79,16 @@ export async function addAccount(base, withT3, openBrowser, signal) {
   const directory = join(base, 'modesty-codex-accounts');
   const shadowHomePath = join(directory, instanceId);
   await mkdir(directory, { recursive: true, mode: 0o700 });
-  await mkdir(shadowHomePath, { mode: 0o700 });
+  const loginHome = await mkdtemp(join(directory, '.login-'));
+  let createdShadow = false;
   let keepHome = false;
   try {
-    const account = await signIn(binaryPath, shadowHomePath, openBrowser, signal);
+    const account = await signIn(binaryPath, loginHome, openBrowser, signal);
     signal.throwIfAborted();
+    // Codex creates local state during login. T3 needs a clean home for its shared links.
+    await mkdir(shadowHomePath, { mode: 0o700 });
+    createdShadow = true;
+    await rename(join(loginHome, 'auth.json'), join(shadowHomePath, 'auth.json'));
     const instance = {
       driver: 'codex', enabled: true, usageAccess: 'allowed', displayName: account.email || 'ChatGPT',
       config: { setupMode: 'existing', binaryPath, homePath, shadowHomePath },
@@ -107,6 +112,7 @@ export async function addAccount(base, withT3, openBrowser, signal) {
     });
     return instanceId;
   } finally {
-    if (!keepHome) await rm(shadowHomePath, { recursive: true, force: true });
+    await rm(loginHome, { recursive: true, force: true });
+    if (createdShadow && !keepHome) await rm(shadowHomePath, { recursive: true, force: true });
   }
 }
