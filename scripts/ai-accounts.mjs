@@ -7,6 +7,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import { addAccount } from './ai-account-login.mjs';
 import {
   autopilotDecision, canReadQuota, codexProviders, globalReason, isBusy, list, selectable,
   switchReason, switchThread, switchWholeAccount, timestamp,
@@ -58,7 +59,8 @@ export function projectDashboard(config, snapshot, selectedId, now = Date.now() 
       const threadSwitchReasons = Object.fromEntries(visibleThreads.map(t =>
         [t.id, switchReason(t, byId.get(t.providerInstanceId), p, config.settings)]));
       return { id: p.instanceId, label: name(p.displayName, 'Codex'), email: name(p.auth?.email),
-        plan: name(p.auth?.label), status, updatedAt, windows, canSelect: !selectReason, selectReason,
+        plan: name(p.auth?.label).replace(/^ChatGPT\b\s*/i, '').replace(/\s*Subscription$/i, ''),
+        status, updatedAt, windows, canSelect: !selectReason, selectReason,
         quotaHint: limits?.needsUsageAccess ? 'Allow usage access for this provider in T3 Code.'
           : p.auth?.subscriptionSharing ? 'See limits in this account’s ChatGPT usage settings.' : '',
         resetCredits: signedOut ? null : limits?.resetCredits?.availableCount ?? null,
@@ -219,27 +221,48 @@ export async function syncDashboard(action, selectedId, accountId, call, shell, 
     autopilotState: decision.target ? 'Ready to switch' : decision.state ?? '', autopilotResetAt: decision.reset ?? null };
 }
 
-async function run(action, selectedId, accountId, options, base) {
-  const scopes = [];
-  if (action === 'switch' || action === 'switch-global' || action === 'tick') scopes.push('orchestration:operate');
-  if (action === 'switch-global' || (action === 'tick' && options.autopilot === true)) scopes.push('settings:write');
+async function withT3(base, scopes, work) {
   const { socket, http } = await connect(base, scopes);
   const shell = full => http('/api/orchestration/shell?omitIdleSubagents=1' + (full ? '' : '&omitOlderSettled=1'));
   try {
-    return await syncDashboard(action, selectedId, accountId, rpc(socket), shell, options);
+    return await work(rpc(socket), shell);
   } finally {
     if (socket.readyState < WebSocket.CLOSING) socket.close();
   }
 }
 
+async function run(action, selectedId, accountId, options, base) {
+  if (action === 'add') {
+    const cancel = new AbortController();
+    const stop = () => cancel.abort(new Error('Sign-in cancelled.'));
+    process.once('SIGTERM', stop);
+    try {
+      const id = await addAccount(base, (scopes, work) => withT3(base, scopes, work),
+        signInUrl => console.log(JSON.stringify({ signInUrl })),
+        AbortSignal.any([cancel.signal, AbortSignal.timeout(600000)]));
+      return await withT3(base, [], async (call, shell) => {
+        await call('server.refreshProviders', { instanceId: id, fresh: true }).catch(() => {});
+        return syncDashboard('status', selectedId, '', call, shell, options);
+      }).catch(() => ({ error: 'Account added. Refresh when T3 Code is ready.' }));
+    } finally {
+      process.off('SIGTERM', stop);
+    }
+  }
+  const scopes = [];
+  if (action === 'switch' || action === 'switch-global' || action === 'tick') scopes.push('orchestration:operate');
+  if (action === 'switch-global' || (action === 'tick' && options.autopilot === true)) scopes.push('settings:write');
+  return withT3(base, scopes, (call, shell) => syncDashboard(action, selectedId, accountId, call, shell, options));
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const [action, threadId = '', accountId = '', state = '{}'] = process.argv.slice(2);
   try {
-    if (!['status', 'refresh', 'switch', 'switch-global', 'tick'].includes(action)) throw new Error('Unknown account action.');
+    if (!['status', 'refresh', 'switch', 'switch-global', 'tick', 'add'].includes(action)) throw new Error('Unknown account action.');
     const base = resolve(process.env.T3CODE_HOME || join(homedir(), '.t3'));
     console.log(JSON.stringify(await run(action, threadId, accountId, JSON.parse(state), base)));
   } catch (error) {
-    const message = error instanceof TypeError || error.name === 'TimeoutError' ? 'The local T3 Code server did not respond.' : error.message;
+    const message = error.name === 'TimeoutError' && action === 'add' ? 'Sign-in timed out. Use Add account to try again.'
+      : error instanceof TypeError || error.name === 'TimeoutError' ? 'The local T3 Code server did not respond.' : error.message;
     console.log(JSON.stringify({ error: message }));
   }
 }

@@ -195,9 +195,9 @@ reinstall preserves a previous opt-in.
 beside an account to set it as the T3 Code default and move compatible
 existing Codex threads. Busy threads switch once idle. Existing threads keep
 their model and options, and project-specific defaults still apply to new threads
-in those projects. The options menu has a one-thread switch. Each account shows
-5-hour and weekly quota bars with time until reset. Expand an account for exact
-reset times, other quota windows, and reset credits.
+in those projects. The options menu has a one-thread switch. Each row shows the
+email, plan, available reset credits, and remaining 5-hour and weekly quotas.
+Hover over a meter to see when it resets.
 
 Turn on **Autopilot** and set **Switch at** to the percentage used that should
 trigger a switch. Autopilot picks the compatible account with the most headroom
@@ -206,28 +206,11 @@ waits for T3 Code to report fresh headroom after a reset. The toggle and thresho
 are saved. Autopilot runs while Modesty and T3 Code are running, even with the
 panel closed.
 
-The panel requires Node.js 22 or newer and the T3 CLI from the desktop app.
-
-To add a second account with a CLI login:
-
-1. Sign in once in a fresh Codex home.
-
-   ```bash
-   mkdir -m 700 ~/.codex-personal
-   CODEX_HOME="$HOME/.codex-personal" codex -c 'cli_auth_credentials_store="file"' login
-   ```
-
-2. In T3 Code, open **Settings → Providers** and add a Codex provider with
-   **Configure manually**. Set **CODEX_HOME path** to the same home as your
-   primary provider, usually `~/.codex`. Set **Shadow home path** to
-   `~/.codex-personal`.
-3. Open AI Accounts and refresh. Use **Switch** beside the account you want.
-   T3 Code keeps the thread's Codex history when both providers share the same
-   home. Each shadow home keeps its own login.
-
-The panel shows the quota windows and reset credits T3 Code reports. A
-T3-managed ChatGPT connection may show usage only in ChatGPT settings. Use a
-CLI-backed provider for quota readings in the panel. [T3 Code's multi-account guide](https://github.com/pingdotgg/t3code/blob/main/docs/user/providers-codex.md#use-multiple-accounts)
+The panel requires Node.js 22 or newer, Codex CLI, and T3 Code running locally
+with its CLI installed. Click **Add account**, then choose the ChatGPT account in
+your browser. Modesty registers it in T3 Code after you sign in and uses a
+separate Codex login that shares compatible thread history. Each account appears
+automatically when the panel refreshes. [T3 Code’s multi-account guide](https://github.com/pingdotgg/t3code/blob/main/docs/user/providers-codex.md#use-multiple-accounts)
 
 Open **Notes** from the control center or its shortcut. Start typing in the body;
 the title is optional. **Library** searches your notes and opens Archive or Trash.

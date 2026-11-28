@@ -17,14 +17,14 @@ FocusScope {
     readonly property var selectedThread: (controller.threads || []).find(thread => thread.id === controller.threadId) || null
     readonly property var accounts: controller.accounts || []
     readonly property string displayedAccountId: (threadView ? selectedThread?.accountId : controller.activeAccountId) || ""
-    readonly property bool hasDisplayedAccount: accounts.some(account => account.id === displayedAccountId)
+    readonly property bool compact: width < 430
     readonly property real viewportHeight: Math.min(height, parent?.viewportHeight ?? height)
     readonly property Item popupInputRegion: options.visible ? options.contentItem.parent
         : threadPicker.popup.visible ? threadPicker.popup.contentItem.parent : null
 
     readonly property string automationStatus: controller.autopilotState === "Watching quota" ? "" : controller.autopilotState
     Accessible.role: Accessible.Pane
-    Accessible.name: threadView ? "Thread account" : "Codex accounts"
+    Accessible.name: threadView ? "Thread account" : "Accounts"
     Accessible.description: controller.notice || ""
     implicitHeight: content.implicitHeight + 8
 
@@ -95,7 +95,7 @@ FocusScope {
                 model: panel.controller.threads || []
                 textRole: "title"; valueRole: "id"
                 currentIndex: (panel.controller.threads || []).findIndex(thread => thread.id === panel.controller.threadId)
-                displayText: panel.selectedThread ? panel.threadTitle(panel.selectedThread) : "Choose a recent Codex thread"
+                displayText: panel.selectedThread ? panel.threadTitle(panel.selectedThread) : "Choose a recent thread"
                 enabled: !panel.controller.busy && count > 0
                 focusPolicy: Qt.StrongFocus
                 Accessible.name: "Target T3 Code thread"
@@ -148,41 +148,31 @@ FocusScope {
             }
             ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 0
+                spacing: 3
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 8
+                    Layout.rightMargin: 8
+                    spacing: 10
+                    visible: !panel.compact && panel.accounts.length > 0
+                    Item { Layout.fillWidth: true }
+                    PanelText { Layout.preferredWidth: 84; text: "5-hour left"; color: Theme.subtext; font.pixelSize: Tokens.captionSize }
+                    PanelText { Layout.preferredWidth: 84; text: "Weekly left"; color: Theme.subtext; font.pixelSize: Tokens.captionSize }
+                    Item { Layout.preferredWidth: 32 }
+                }
                 Repeater {
                     model: accountRows
-                    ColumnLayout {
-                        id: section
+                    AccountCard {
                         required property string key
-                        required property int index
                         Layout.fillWidth: true
-                        spacing: 0
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.leftMargin: 12; Layout.rightMargin: 12
-                            visible: section.index > (panel.hasDisplayedAccount ? 1 : 0)
-                            height: 1
-                            color: Theme.withAlpha(Theme.text, Tokens.borderAlpha)
-                        }
-                        AccountCard {
-                            Layout.fillWidth: true
-                            account: panel.accounts.find(entry => entry.id === section.key) || {id: section.key}
-                            showEmail: panel.accounts.filter(entry => entry.label === account.label).length > 1
-                            controller: panel.controller
-                            selectedThread: panel.selectedThread
-                            threadView: panel.threadView
-                            now: panel.now
-                        }
+                        account: panel.accounts.find(entry => entry.id === key) || {id: key}
+                        compact: panel.compact
+                        controller: panel.controller
+                        selectedThread: panel.selectedThread
+                        threadView: panel.threadView
+                        now: panel.now
                     }
                 }
-            }
-            ActionButton {
-                Layout.alignment: Qt.AlignHCenter
-                Layout.margins: 8
-                visible: !panel.accounts.length && !panel.controller.busy
-                text: "Add account"
-                Accessible.description: "Opens Providers in T3 Code"
-                onClicked: panel.controller.setup()
             }
             Rectangle {
                 Layout.fillWidth: true
@@ -199,8 +189,16 @@ FocusScope {
                         Layout.leftMargin: 12
                         Layout.rightMargin: 4
                         spacing: 4
+                        ActionButton {
+                            objectName: "accounts-setup"
+                            implicitHeight: 29
+                            text: panel.controller.addingAccount ? "Cancel sign-in" : "Add account"
+                            enabled: !panel.controller.busy || panel.controller.addingAccount
+                            Accessible.description: panel.controller.addingAccount ? "" : "Opens ChatGPT sign-in in your browser"
+                            onClicked: panel.controller.setup()
+                        }
+                        Item { Layout.fillWidth: true }
                         PanelText {
-                            Layout.fillWidth: true
                             text: "Autopilot"
                             font.weight: Font.Medium
                             font.pixelSize: Tokens.textSize(12)
@@ -244,7 +242,8 @@ FocusScope {
                                 id: options
                                 objectName: "accounts-options"
                                 popupType: Popup.Item
-                                width: Math.max(180, threadOption.implicitContentWidth + 32, setupOption.implicitContentWidth + 32)
+                                modal: true
+                                width: Math.max(180, threadOption.implicitContentWidth + 32)
                                 x: moreButton.width - width
                                 y: -height - 4
                                 padding: 4
@@ -260,13 +259,7 @@ FocusScope {
                                         scroll.contentY = 0;
                                     }
                                 }
-                                OptionsItem {
-                                    id: setupOption
-                                    objectName: "accounts-setup"
-                                    text: "Add account in T3 Code"
-                                    enabled: !panel.controller.busy
-                                    onTriggered: panel.controller.setup()
-                                }
+
                             }
                         }
                     }

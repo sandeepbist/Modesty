@@ -19,6 +19,7 @@ Singleton {
     property string operation: ""
     property bool connected: false
     readonly property bool busy: operation !== ""
+    readonly property bool addingAccount: operation === "add"
     readonly property string activeAccountId: snapshot.activeAccountId || ""
     readonly property int pendingCount: pending ? Object.keys(pending.threads).length : 0
     readonly property string autopilotState: {
@@ -76,8 +77,8 @@ Singleton {
     }
     function setup(): void {
         if (!opened || Session.isLocked() || Preferences.preview) return;
-        if (Qt.openUrlExternally("t3code://app/settings/providers")) IslandState.closeMenu();
-        else error = "Add accounts from Providers in T3 Code settings.";
+        if (addingAccount) stopRequest();
+        else request("add");
     }
     function request(action: string, account = ""): void {
         const background = action === "tick" && (autopilotEnabled || pending);
@@ -95,10 +96,23 @@ Singleton {
         deadline.stop();
         reader.running = false;
     }
+    function receive(line: string): void {
+        let data;
+        try { data = JSON.parse(line); }
+        catch (exception) { finish(""); return; }
+        if (data.signInUrl) {
+            if (!addingAccount) return;
+            if (Session.isLocked() || !Qt.openUrlExternally(data.signInUrl)) {
+                stopRequest();
+                if (!Session.isLocked()) error = "Could not open your browser for sign-in.";
+            }
+        } else finish(line);
+    }
     function finish(text: string): void {
         if (!busy) return;
         deadline.stop();
         const background = operation === "tick";
+        const wasAdding = addingAccount;
         operation = "";
         let data;
         try { data = JSON.parse(text); }
@@ -106,6 +120,7 @@ Singleton {
         const received = Array.isArray(data.threads) && Array.isArray(data.accounts);
         if (received) pending = data.pending || null;
         if (Session.isLocked()) return;
+        if (wasAdding && !received) { error = data.error || "Could not add the account."; return; }
         connected = received;
         if (connected) {
             snapshot = data;
@@ -159,7 +174,7 @@ Singleton {
     }
     Process {
         id: reader
-        stdout: StdioCollector { onStreamFinished: root.finish(text) }
+        stdout: SplitParser { onRead: line => root.receive(line) }
         onExited: code => { if (code !== 0) root.finish(""); }
     }
     Timer {
@@ -170,9 +185,10 @@ Singleton {
     }
     Timer {
         id: deadline
-        interval: 48000
+        interval: root.addingAccount ? 660000 : 48000
         onTriggered: {
-            root.finish(JSON.stringify({error: "T3 Code did not respond. Refresh to check the current account."}));
+            root.finish(JSON.stringify({error: root.addingAccount ? "Sign-in timed out. Try Add account again."
+                : "T3 Code did not respond. Refresh to check the current account."}));
             reader.running = false;
         }
     }
@@ -184,7 +200,7 @@ Singleton {
                 return;
             }
             if (root.opened) IslandState.closeMenu();
-            if (root.operation === "status" || root.operation === "refresh") root.stopRequest();
+            if (root.operation === "status" || root.operation === "refresh" || root.addingAccount) root.stopRequest();
             root.snapshot = {threads: [], accounts: []};
             root.threadId = "";
             root.connected = false;

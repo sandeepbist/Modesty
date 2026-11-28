@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { projectDashboard, syncDashboard } from '../scripts/ai-accounts.mjs';
+import { addAccount } from '../scripts/ai-account-login.mjs';
 
 const checkedAt = new Date().toISOString();
 const resetsAt = new Date(Date.now() + 3600000).toISOString();
@@ -196,7 +197,54 @@ try {
   symlinkSync(fileURLToPath(new URL('../scripts/ai-accounts.mjs', import.meta.url)), linked);
   const output = execFileSync(process.execPath, [linked, 'invalid'], { encoding: 'utf8', timeout: 5000 });
   assert.equal(JSON.parse(output).error, 'Unknown account action.');
+
+  const codex = join(temporary, 'codex');
+  writeFileSync(codex, `#!${process.execPath}
+const { createInterface } = require('node:readline');
+const { writeFileSync } = require('node:fs');
+const { join } = require('node:path');
+const send = frame => console.log(JSON.stringify(frame));
+createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method } = JSON.parse(line);
+  if (method === 'initialize') send({ id, result: {} });
+  if (method === 'account/login/start') {
+    send({ id, result: { type: 'chatgpt', loginId: 'fixture', authUrl: 'https://auth.openai.com/oauth/authorize' } });
+    writeFileSync(join(process.env.CODEX_HOME, 'auth.json'), '{}');
+    send({ method: 'account/login/completed', params: { loginId: 'fixture', success: true } });
+  }
+  if (method === 'account/read') send({ id, result: { account: { type: 'chatgpt', email: 'new@example.test' } } });
+});
+`, { mode: 0o700 });
+  const providerInstances = { main: { config: { binaryPath: codex } } };
+  const sharedHome = join(temporary, 'shared-codex');
+  const enrollmentConfig = { providers: [{ ...makeAccount('main'), continuation: { groupKey: `codex:home:${sharedHome}` } }],
+    settings: { providerInstances } };
+  const withT3 = async (scopes, work) => {
+    assert.deepEqual(scopes, ['providers:manage']);
+    return work(async (method, payload) => {
+      if (method === 'server.getConfig') return enrollmentConfig;
+      assert.equal(method, 'server.updateSettings');
+      assert.deepEqual(payload.patch, {});
+      const { operation, instanceId, instance } = payload.providerInstanceMutation;
+      assert.equal(operation, 'create');
+      providerInstances[instanceId] = instance;
+      return { providerInstances };
+    });
+  };
+  const checkUrl = url => assert.equal(new URL(url).origin, 'https://auth.openai.com');
+  const id = await addAccount(temporary, withT3, checkUrl, AbortSignal.timeout(10000));
+  const enrolled = providerInstances[id];
+  assert.equal(enrolled.displayName, 'new@example.test');
+  assert.equal(enrolled.config.homePath, sharedHome);
+  assert.equal(statSync(join(enrolled.config.shadowHomePath, 'auth.json')).mode & 0o777, 0o600);
+  const cancel = new AbortController();
+  await assert.rejects(addAccount(temporary, withT3, url => {
+    checkUrl(url);
+    cancel.abort(new Error('Sign-in cancelled.'));
+  }, AbortSignal.any([cancel.signal, AbortSignal.timeout(10000)])), /Sign-in cancelled/);
+  assert.deepEqual(Object.keys(providerInstances), ['main', id]);
+  assert.deepEqual(readdirSync(join(temporary, 'modesty-codex-accounts')), [id]);
 } finally {
   rmSync(temporary, { recursive: true });
 }
-console.log('PASS AI Accounts quota projection, account switching, deferred threads, and Autopilot rotation');
+console.log('PASS AI Accounts quotas, switching, Autopilot rotation, and browser enrollment');

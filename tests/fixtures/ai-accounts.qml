@@ -16,6 +16,7 @@ ShellRoot {
         id: fixture
         readonly property bool opened: IslandState.menu === "aiaccounts"
         property bool busy: false
+        property bool addingAccount: false
         property string error: ""
         property string warning: ""
         property string notice: ""
@@ -32,14 +33,21 @@ ShellRoot {
         property int setupCalls: 0
         property var threads: [{id: "t1", title: "Fixture thread", accountId: "a1", busy: false}, {id: "t2", title: "Second thread", accountId: "a2", busy: true}]
         property var accounts: [
-            {id: "a1", label: "Personal", email: "personal@example.test", plan: "Plus", status: "ready", updatedAt: Date.now()/1000, windows: [
+            {id: "a1", label: "Codex", email: "personal@example.test", plan: "Plus", status: "ready", updatedAt: Date.now()/1000, windows: [
                 {id: "primary", period: "session", label: "Session", usedPercent: 42, resetsAt: Date.now()/1000 + 3661},
                 {id: "secondary", period: "weekly", label: "Weekly", usedPercent: 27, resetsAt: Date.now()/1000 + 300000}
             ], resetCredits: 0, canSwitch: true, canSelect: false},
             {id: "a2", label: "Work", email: "work@example.test", plan: "Pro", status: "stale", updatedAt: null, windows: [
                 {id: "secondary", period: "weekly", label: "Weekly", usedPercent: 100, resetsAt: null}
             ], resetCredits: null, canSwitch: true, canSelect: true},
-            {id: "a3", label: "Backup", email: null, status: "signed-out", windows: [], canSwitch: false, canSelect: false, selectReason: "Sign in to T3 Code"}
+            {id: "a3", label: "Backup", email: null, status: "signed-out", windows: [], canSwitch: false, canSelect: false, selectReason: "Sign in to T3 Code"},
+            {id: "a4", label: "Codex", email: "fourth@example.test", plan: "Free", status: "ready", windows: [
+                {id: "secondary", period: "weekly", usedPercent: 5, resetsAt: Date.now()/1000 + 55000}
+            ], canSwitch: true, canSelect: true},
+            {id: "a5", label: "Codex", email: "fifth@example.test", plan: "Pro", status: "ready", windows: [
+                {id: "primary", period: "session", usedPercent: 87, resetsAt: Date.now()/1000 + 5800},
+                {id: "secondary", period: "weekly", usedPercent: 31, resetsAt: Date.now()/1000 + 150000}
+            ], resetCredits: 3, canSwitch: true, canSelect: true}
         ]
         function refresh() { refreshCalls++; }
         function selectThread(id) { threadId = id; }
@@ -47,7 +55,7 @@ ShellRoot {
         function switchGlobal(id) { globalSwitchCalls++; notice = "Default set to " + id; }
         function setAutopilot(enabled) { autopilotCalls++; autopilotEnabled = enabled; }
         function setThreshold(percent) { threshold = percent; }
-        function setup() { setupCalls++; }
+        function setup() { setupCalls++; addingAccount = !addingAccount; }
     }
     Island.Island { id: island }
 
@@ -71,11 +79,13 @@ ShellRoot {
             const menu = findChild(button, "accounts-options");
             tryVerify(() => menu.opened, 1000);
             verify(island.surface.popupInputRegion !== null, "Options menu shares the island input mask");
-            mouseClick(menu.itemAt(index));
+            menu.itemAt(index).triggered();
+            menu.close();
             tryVerify(() => !menu.visible, 1000);
         }
         function stage() { return island.surface.diagnostics().stages.find(stage => stage.name === "clock"); }
         function openPanel() {
+            AiAccounts.snapshot = {accounts: fixture.accounts, threads: fixture.threads, activeAccountId: fixture.activeAccountId};
             IslandState.toggle("aiaccounts");
             tryVerify(() => {
                 panel = findChild(island.surface, "accounts-surface");
@@ -85,13 +95,13 @@ ShellRoot {
             tryVerify(() => panel.enabled && stage().panel === "aiaccounts" && Math.abs(stage().height - stage().targetHeight) < 2, 3000, "Island settles at account height");
         }
         function test_contract() {
-            tryVerify(() => Startup.progress === 1 && island.inputAllowed, 3000, "Island is ready");
+            tryVerify(() => Startup.progress === 1 && island.inputAllowed && stage().panel === "idle", 3000, "Island is ready");
             const rest = stage().height;
             openPanel();
-            verify(stage().height > rest && stage().panel === "aiaccounts", "The clock pill expands into the accounts stage");
+            tryVerify(() => stage().height > rest && stage().panel === "aiaccounts", 2000, "The clock pill expands into the accounts stage");
             verify(!findChild(panel, "accounts-close"), "Island panel has no close control");
             const activeDot = findChild(panel, "account-active-dot-a1");
-            verify(activeDot.visible && activeDot.width === 7, "Wallpaper-style active dot is visible");
+            verify(activeDot.opacity > 0 && activeDot.width === 7, "Wallpaper-style active dot is visible");
             compare(findChild(panel, "account-name-a1").font.family, Tokens.font, "Account text uses the shell font");
             if (!Tokens.missingFonts.includes("SF Compact Rounded")) compare(Tokens.font, "SF Compact Rounded");
             const current = findChild(panel, "account-switch-a1");
@@ -103,16 +113,22 @@ ShellRoot {
             verify(!current.enabled, "Current account cannot switch");
             verify(backup.enabled, "Ready target can switch");
             verify(!exhausted.enabled, "Signed-out account cannot switch");
-            for (const id of ["a1", "a2", "a3"]) {
+            const scroll = findChild(panel, "accounts-scroll");
+            tryVerify(() => scroll.contentHeight <= scroll.height + 1, 3000, "All five accounts fit without scrolling");
+            verify(!findChild(panel, "account-details-a1"), "Account facts are visible without disclosure");
+            compare(findChild(panel, "account-name-a1").text, "personal@example.test");
+            compare(findChild(panel, "account-plan-a4").text, "Free");
+            compare(findChild(panel, "account-credits-a5").Accessible.name, "3 usage reset credits");
+            for (const id of ["a1", "a2", "a3", "a4", "a5"]) {
                 const session = findChild(panel, "account-5h-" + id);
                 const weekly = findChild(panel, "account-weekly-" + id);
                 verify(session.visible && weekly.visible, "Both meters render on every collapsed row");
             }
-            compare(findChild(panel, "account-5h-a1").valueText, "58% left");
-            compare(findChild(panel, "account-weekly-a1").valueText, "73% left");
-            compare(findChild(panel, "account-5h-a2").valueText, "Unknown");
-            compare(findChild(panel, "account-weekly-a2").valueText, "0% left");
-            compare(findChild(panel, "account-weekly-a3").valueText, "Unknown");
+            compare(findChild(panel, "account-5h-a1").valueText, "58%");
+            compare(findChild(panel, "account-weekly-a1").valueText, "73%");
+            compare(findChild(panel, "account-5h-a2").valueText, "—");
+            compare(findChild(panel, "account-weekly-a2").valueText, "0%");
+            compare(findChild(panel, "account-weekly-a3").valueText, "—");
             mouseClick(findChild(panel, "account-card-a1"), 20, 20);
             compare(fixture.globalSwitchCalls, 0, "Rendering and card clicks never switch");
             wait(100);
@@ -137,20 +153,13 @@ ShellRoot {
             verify(!backup.enabled, "Missing target prevents switch");
             fixture.threadId = "t1";
             chooseOption(0);
-            const card = findChild(panel, "account-card-a2");
-            compare(card.countdown(null), "Reset time unknown");
-            compare(card.countdown(0), "Reset due");
-            compare(card.countdown(panel.now + 3661), "1h 2m");
-            findChild(panel, "account-details-a2").clicked();
-            verify(card.expanded, "Quota details expand on demand");
+            const second = findChild(panel, "account-card-a2");
             fixture.accounts = fixture.accounts.map(account => Object.assign({}, account));
-            compare(findChild(panel, "account-card-a2"), card);
-            verify(card.expanded, "Polling keeps the expanded row open");
+            compare(findChild(panel, "account-card-a2"), second);
             fixture.activeAccountId = "a2";
             const first = findChild(panel, "account-card-a1");
-            tryVerify(() => card.parent.y < first.parent.y, 1000, "The active account is first");
-            compare(findChild(panel, "account-card-a2"), card);
-            verify(card.expanded && findChild(panel, "account-5h-a2").featured, "Account changes retain details and highlight both quotas");
+            tryVerify(() => second.y < first.y, 1000, "The active account is first");
+            compare(findChild(panel, "account-card-a2"), second);
             fixture.activeAccountId = "a1";
             const autopilot = findChild(panel, "accounts-autopilot");
             const slider = findChild(panel, "accounts-threshold");
@@ -169,9 +178,15 @@ ShellRoot {
             fixture.pendingCount = 2;
             compare(findChild(panel, "accounts-pending").text, "2 thread switches pending");
             findChild(panel, "accounts-refresh").clicked();
-            chooseOption(1);
+            const add = findChild(panel, "accounts-setup");
+            wait(160);
+            compare(add.text, "Add account");
+            mouseClick(add);
             compare(fixture.refreshCalls, 1, "Refresh invokes controller");
-            compare(fixture.setupCalls, 1, "Add accounts invokes setup");
+            compare(fixture.setupCalls, 1, "Add account is available in one click");
+            compare(add.text, "Cancel sign-in");
+            mouseClick(add);
+            compare(fixture.setupCalls, 2, "Sign-in can be cancelled from the same button");
             backup.forceActiveFocus();
             keyClick(Qt.Key_Escape);
             verify(!fixture.opened, "Escape closes the island panel");
