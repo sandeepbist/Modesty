@@ -213,10 +213,12 @@ ShellRoot {
             wait(150);
             mouseClick(threadList.itemAtIndex(0));
             compare(fixture.threadId, "t1", "Clicking a list option selects it and closes the list");
-            tryVerify(() => stage().height >= stage().targetHeight - 2, 3000);
-            mouseClick(findChild(panel, "account-card-a2"), 24, 20);
+            const threadTarget = findChild(panel, "account-card-a2");
+            tryVerify(() => threadTarget.visible && threadTarget.mapToItem(scroll, 0, threadTarget.height).y <= scroll.height + 1
+                && Math.abs(stage().height - stage().targetHeight) < 2, 3000, "The last account fits after the picker closes");
+            mouseClick(threadTarget, 24, 20);
             compare(fixture.switchCalls, 2, "Clicking an account row switches the selected thread");
-            compare(panel.displayedAccountId, "a2");
+            verify(threadTarget.inUse);
             verify(feedback.visible && feedback.text.includes("Switched"), "Confirmed switch appears in the panel");
             mouseClick(threadPicker);
             keyClick(Qt.Key_Escape);
@@ -230,10 +232,24 @@ ShellRoot {
             const second = findChild(panel, "account-card-a2");
             fixture.accounts = fixture.accounts.map(account => Object.assign({}, account));
             compare(findChild(panel, "account-card-a2"), second);
-            fixture.activeAccountId = "a2";
             const first = findChild(panel, "account-card-a1");
-            tryVerify(() => second.y < first.y, 1000, "The active account is first");
-            compare(findChild(panel, "account-card-a2"), second);
+            const later = findChild(panel, "account-card-a5");
+            const weeklyOnly = findChild(panel, "account-card-a4");
+            const unknown = findChild(panel, "account-card-a3");
+            tryVerify(() => first.y < later.y && later.y < weeklyOnly.y && weeklyOnly.y < unknown.y && unknown.y < second.y,
+                1000, "Upcoming resets come first, followed by unknown and exhausted accounts");
+            fixture.activeAccountId = "a2";
+            verify(second.inUse && second.y > first.y, "Changing the active account leaves reset order intact");
+
+            const quotaSnapshot = fixture.accounts;
+            fixture.accounts = quotaSnapshot.map(account => account.id === "a1" ? Object.assign({}, account, {
+                windows: account.windows.map(window => window.period === "weekly"
+                    ? Object.assign({}, window, {usedPercent: 100}) : window)
+            }) : account);
+            tryVerify(() => first.y > unknown.y && first.y < second.y, 1000, "An exhausted weekly quota moves the row below usable accounts");
+            fixture.accounts = quotaSnapshot;
+            tryVerify(() => first.y < later.y, 1000, "Fresh headroom restores reset order");
+            compare(findChild(panel, "account-card-a1"), first, "Reordering keeps the account row");
             fixture.activeAccountId = "a1";
             const autopilot = findChild(panel, "accounts-autopilot");
             const slider = findChild(panel, "accounts-threshold");

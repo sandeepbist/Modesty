@@ -20,7 +20,6 @@ FocusScope {
     readonly property string selectedThreadId: controller.threadId || ""
     readonly property var selectedThread: threads.find(thread => thread.id === selectedThreadId) || null
     readonly property var accounts: controller.accounts || []
-    readonly property string displayedAccountId: (threadView ? selectedThread?.accountId : controller.activeAccountId) || ""
     readonly property int quotaColumnWidth: Math.max(120, 10 * Tokens.captionSize)
     readonly property bool compact: width < 2 * quotaColumnWidth + 230
     readonly property real viewportHeight: Math.min(height, parent?.viewportHeight ?? height)
@@ -33,10 +32,15 @@ FocusScope {
 
     ListModel { id: accountRows }
     function arrangeAccounts(): void {
-        const active = accounts.find(account => account.id === displayedAccountId);
-        const others = accounts.filter(account => account !== active);
-        const ordered = active ? [active, ...others] : others;
-        ModelDiff.reconcile(accountRows, ordered.map(account => ({key: account.id})), "key");
+        const upcomingReset = window => Number.isFinite(window.resetsAt) && window.resetsAt > now ? window.resetsAt : Infinity;
+        const ordered = accounts.map(account => {
+            const windows = (account.windows || []).filter(window => window.period === "session" || window.period === "weekly");
+            const exhausted = windows.filter(window => window.usedPercent >= 100);
+            const reset = exhausted.length ? Math.max(...exhausted.map(upcomingReset)) : Math.min(...windows.map(upcomingReset));
+            return {key: account.id, exhausted: exhausted.length > 0, reset};
+        });
+        ordered.sort((a, b) => Number(a.exhausted) - Number(b.exhausted) || a.reset - b.reset);
+        ModelDiff.reconcile(accountRows, ordered.map(account => ({key: account.key})), "key");
     }
     function threadTitle(thread): string {
         return (thread.title || "Untitled thread") + (thread.project ? " · " + thread.project : "");
@@ -58,7 +62,7 @@ FocusScope {
         if (controller.opened) IslandState.measurePanel("aiaccounts", implicitHeight);
     }
     onAccountsChanged: arrangeAccounts()
-    onDisplayedAccountIdChanged: arrangeAccounts()
+    onNowChanged: arrangeAccounts()
     onSelectedThreadIdChanged: switchFeedback = ""
     onImplicitHeightChanged: Qt.callLater(measure)
     onEnabledChanged: if (!enabled) choosingThread = false
