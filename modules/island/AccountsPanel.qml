@@ -21,7 +21,8 @@ FocusScope {
     readonly property var selectedThread: threads.find(thread => thread.id === selectedThreadId) || null
     readonly property var accounts: controller.accounts || []
     readonly property string displayedAccountId: (threadView ? selectedThread?.accountId : controller.activeAccountId) || ""
-    readonly property bool compact: width < 430
+    readonly property int quotaColumnWidth: Math.max(120, 10 * Tokens.captionSize)
+    readonly property bool compact: width < 2 * quotaColumnWidth + 230
     readonly property real viewportHeight: Math.min(height, parent?.viewportHeight ?? height)
 
     readonly property string automationStatus: controller.autopilotState === "Watching quota" ? "" : controller.autopilotState
@@ -215,8 +216,8 @@ FocusScope {
                     spacing: 10
                     visible: !panel.compact && panel.accounts.length > 0
                     Item { Layout.fillWidth: true }
-                    PanelText { Layout.preferredWidth: 84; text: "5-hour left"; color: Theme.subtext; font.pixelSize: Tokens.captionSize }
-                    PanelText { Layout.preferredWidth: 84; text: "Weekly left"; color: Theme.subtext; font.pixelSize: Tokens.captionSize }
+                    PanelText { Layout.preferredWidth: panel.quotaColumnWidth; text: "5-hour left"; color: Theme.subtext; font.pixelSize: Tokens.captionSize }
+                    PanelText { Layout.preferredWidth: panel.quotaColumnWidth; text: "Weekly left"; color: Theme.subtext; font.pixelSize: Tokens.captionSize }
                     Item { Layout.preferredWidth: 32 }
                 }
                 Repeater {
@@ -226,6 +227,7 @@ FocusScope {
                         Layout.fillWidth: true
                         account: panel.accounts.find(entry => entry.id === key) || {id: key}
                         compact: panel.compact
+                        quotaColumnWidth: panel.quotaColumnWidth
                         controller: panel.controller
                         selectedThread: panel.selectedThread
                         threadView: panel.threadView
@@ -245,14 +247,18 @@ FocusScope {
                     anchors.fill: parent
                     spacing: 0
                     RowLayout {
+                        id: footer
+                        readonly property bool tight: panel.width < 310
                         Layout.fillWidth: true
                         Layout.minimumHeight: 42
-                        Layout.leftMargin: 12
+                        Layout.leftMargin: tight ? 4 : 12
                         Layout.rightMargin: 4
-                        spacing: 4
+                        spacing: tight ? 2 : 4
                         ActionButton {
                             objectName: "accounts-setup"
+                            Layout.preferredWidth: footer.tight ? Math.max(72, contentItem.implicitWidth + 12) : implicitWidth
                             implicitHeight: 29
+                            padding: footer.tight ? 6 : 10
                             text: panel.controller.addingAccount ? "Cancel sign-in" : "Add account"
                             enabled: !panel.controller.busy || panel.controller.addingAccount
                             Accessible.description: panel.controller.addingAccount ? "" : "Opens ChatGPT sign-in in your browser"
@@ -260,17 +266,27 @@ FocusScope {
                         }
                         Item { Layout.fillWidth: true }
                         PanelText {
-                            text: "Autopilot"
+                            visible: panel.width >= 235
+                            text: footer.tight ? "Auto" : "Autopilot"
                             font.weight: Font.Medium
                             font.pixelSize: Tokens.textSize(12)
                         }
                         Toggle {
+                            id: autopilot
                             objectName: "accounts-autopilot"
                             text: "Autopilot"
                             checked: panel.controller.autopilotEnabled
                             onToggled: panel.controller.setAutopilot(checked)
+                            HoverHandler {
+                                enabled: footer.tight
+                                onHoveredChanged: {
+                                    if (hovered) Hints.show(autopilot, autopilot.text);
+                                    else Hints.hide(autopilot);
+                                }
+                            }
                         }
                         Rectangle {
+                            visible: !footer.tight
                             Layout.leftMargin: 8
                             Layout.rightMargin: 4
                             width: 1; height: 18
@@ -279,6 +295,7 @@ FocusScope {
                         IconButton {
                             id: refreshButton
                             objectName: "accounts-refresh"
+                            size: footer.tight ? 14 : 16
                             readonly property bool spinning: panel.controller.refreshing && panel.controller.opened && !Tokens.reducedMotion
                             icon: spinning ? "" : "refresh"
                             color: Theme.subtext
@@ -296,6 +313,7 @@ FocusScope {
                         }
                         IconButton {
                             objectName: "accounts-thread-view"
+                            size: footer.tight ? 14 : 16
                             icon: panel.threadView ? "groups" : "forum"
                             label: panel.threadView ? "All accounts" : "Switch one thread"
                             color: Theme.subtext

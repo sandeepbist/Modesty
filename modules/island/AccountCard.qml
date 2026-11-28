@@ -13,6 +13,7 @@ Rectangle {
     required property var selectedThread
     required property real now
     required property bool compact
+    required property int quotaColumnWidth
     property bool threadView: false
     signal switchRequested()
     signal switchBlocked(string reason)
@@ -23,7 +24,10 @@ Rectangle {
     readonly property string switchReason: threadView ? account.switchReason || "Switch this thread to " + identity
         : account.selectReason || "Switch to " + identity
     readonly property string plan: account.status === "signed-out" ? "Signed out" : account.plan || ""
-    readonly property bool hasCredits: Number.isFinite(account.resetCredits)
+    readonly property bool creditsKnown: Number.isFinite(account.resetCredits)
+    readonly property bool creditsStale: account.status === "stale"
+        || (Number.isFinite(account.resetCreditExpiresAt) && account.resetCreditExpiresAt <= now)
+    readonly property bool showCredits: account.status !== "signed-out"
     readonly property var windows: account.windows || []
     readonly property var sessionWindow: windows.find(window => window.period === "session") || null
     readonly property var weeklyWindow: windows.find(window => window.period === "weekly") || null
@@ -34,8 +38,15 @@ Rectangle {
     Behavior on color { ColorAnimation { duration: Tokens.animFast } }
     HoverHandler { id: hover }
 
-    function resetTime(epoch): string {
-        return Qt.formatDateTime(new Date(epoch * 1000), Preferences.use24Hour ? "ddd d MMM, HH:mm" : "ddd d MMM, h:mm AP");
+    function resetTime(epoch: real, includeDate: bool): string {
+        const time = Preferences.use24Hour ? "HH:mm" : "h:mm AP";
+        return Qt.formatDateTime(new Date(epoch * 1000), (includeDate ? "d MMM · " : "") + time);
+    }
+    function timeLeft(seconds: real): string {
+        const minutes = Math.floor(seconds / 60);
+        if (minutes === 0) return Math.ceil(seconds) + "s";
+        if (minutes < 60) return minutes + "m";
+        return Math.floor(minutes / 60) + "h " + String(minutes % 60).padStart(2, "0") + "m";
     }
     function requestSwitch(): void {
         if (!switchingAllowed) {
@@ -59,7 +70,7 @@ Rectangle {
         id: cells
         anchors.fill: parent
         anchors.margins: 8
-        columns: row.compact ? 3 : 4
+        columns: 3
         columnSpacing: 10
         rowSpacing: 6
         RowLayout {
@@ -102,51 +113,79 @@ Rectangle {
                 }
                 RowLayout {
                     Layout.fillWidth: true
-                    visible: !!row.plan || row.hasCredits
-                    spacing: 8
+                    visible: !!row.plan || row.showCredits
+                    spacing: 7
                     PanelText {
                         objectName: "account-plan-" + row.account.id
+                        Layout.minimumWidth: 0
                         visible: !!row.plan
                         text: row.plan
                         color: Theme.subtext
                         font.pixelSize: Tokens.captionSize
                     }
-                    RowLayout {
+                    Rectangle {
                         id: credits
                         objectName: "account-credits-" + row.account.id
-                        visible: row.hasCredits
-                        spacing: 3
+                        readonly property bool available: row.creditsKnown && row.account.resetCredits > 0 && !row.creditsStale
+                        visible: row.showCredits
+                        implicitWidth: badge.implicitWidth + 10
+                        Layout.minimumWidth: implicitWidth
+                        implicitHeight: badge.implicitHeight + 4
+                        radius: height / 2
+                        color: available ? Theme.accentLow : Theme.withAlpha(Theme.text, .055)
+                        Behavior on color { ColorAnimation { duration: Tokens.animFast } }
                         Accessible.role: Accessible.StaticText
-                        Accessible.name: row.account.resetCredits + " usage reset credits"
+                        Accessible.name: !row.creditsKnown ? "Reset credits unavailable"
+                            : (row.creditsStale ? "Last reported: " : "") + row.account.resetCredits
+                                + (row.account.resetCredits === 1 ? " reset credit available" : " reset credits available")
+                        Accessible.description: Number.isFinite(row.account.resetCreditExpiresAt)
+                            ? "Next expiry " + row.resetTime(row.account.resetCreditExpiresAt, true) : ""
                         HoverHandler {
                             onHoveredChanged: {
-                                if (hovered) Hints.show(credits, credits.Accessible.name + (Number.isFinite(row.account.resetCreditExpiresAt)
-                                    ? " · Next expires " + row.resetTime(row.account.resetCreditExpiresAt) : ""));
+                                if (hovered) Hints.show(credits, credits.Accessible.name + (credits.Accessible.description
+                                    ? " · " + credits.Accessible.description : ""));
                                 else Hints.hide(credits);
                             }
                         }
-                        Icon { icon: "restart_alt"; size: 12; color: Theme.subtext }
-                        PanelText { text: row.account.resetCredits ?? ""; color: Theme.subtext; font.pixelSize: Tokens.captionSize }
+                        RowLayout {
+                            id: badge
+                            anchors.centerIn: parent
+                            spacing: 3
+                            Icon { icon: "restart_alt"; size: 12; color: credits.available ? Theme.accent : Theme.subtext }
+                            PanelText {
+                                objectName: "account-credit-count-" + row.account.id
+                                text: row.creditsKnown ? row.account.resetCredits + (row.account.resetCredits === 1 ? " reset" : " resets") : "— resets"
+                                color: credits.available ? Theme.text : Theme.subtext
+                                font.pixelSize: Tokens.captionSize
+                                font.weight: credits.available ? Font.Medium : Font.Normal
+                                font.features: ({tnum: 1})
+                            }
+                        }
                     }
                 }
             }
         }
-        QuotaMeter {
-            objectName: "account-5h-" + row.account.id
+        RowLayout {
             Layout.column: row.compact ? 0 : 1
             Layout.row: row.compact ? 1 : 0
-            title: "5-hour"
-            reading: row.sessionWindow
-        }
-        QuotaMeter {
-            objectName: "account-weekly-" + row.account.id
-            Layout.column: row.compact ? 1 : 2
-            Layout.row: row.compact ? 1 : 0
-            title: "Weekly"
-            reading: row.weeklyWindow
+            Layout.columnSpan: row.compact ? 3 : 1
+            Layout.fillWidth: row.compact
+            Layout.preferredWidth: 2 * row.quotaColumnWidth + spacing
+            spacing: 10
+            QuotaMeter {
+                objectName: "account-5h-" + row.account.id
+                title: "5-hour"
+                countdown: true
+                reading: row.sessionWindow
+            }
+            QuotaMeter {
+                objectName: "account-weekly-" + row.account.id
+                title: "Weekly"
+                reading: row.weeklyWindow
+            }
         }
         Item {
-            Layout.column: row.compact ? 2 : 3
+            Layout.column: 2
             Layout.row: 0
             Layout.preferredWidth: 32
             Layout.preferredHeight: 32
@@ -167,16 +206,26 @@ Rectangle {
         id: meter
         required property string title
         required property var reading
+        property bool countdown: false
         readonly property bool known: Number.isFinite(reading?.usedPercent)
         readonly property real remaining: known ? 100 - reading.usedPercent : 0
         readonly property string valueText: known ? Math.round(remaining) + "%" : "—"
-        readonly property bool stale: row.account.status === "stale" || (Number.isFinite(reading?.resetsAt) && reading.resetsAt <= row.now)
+        readonly property bool resetKnown: Number.isFinite(reading?.resetsAt)
+        readonly property real resetIn: resetKnown ? reading.resetsAt - row.now : 0
+        readonly property bool resetDue: resetKnown && resetIn <= 0
+        readonly property bool stale: row.account.status === "stale" || resetDue
+        readonly property string resetClock: resetKnown ? row.resetTime(reading.resetsAt, !countdown) : ""
+        readonly property string resetText: !resetKnown ? "—" : resetDue ? "Reset due"
+            : countdown ? row.timeLeft(resetIn) + " · " + resetClock : resetClock
         readonly property string status: !known ? row.account.quotaHint || "Quota unavailable"
             : Math.round(remaining) + "% left" + (stale ? " · Last reported" : "")
-                + (Number.isFinite(reading.resetsAt) ? " · Resets " + row.resetTime(reading.resetsAt) : "")
+                + (!resetKnown ? " · Reset time unavailable" : resetDue ? " · Waiting for updated quota"
+                    : countdown ? " · Resets in " + row.timeLeft(resetIn) + " at " + resetClock : " · Resets " + resetClock)
 
-        Layout.fillWidth: row.compact
-        Layout.preferredWidth: 84
+        Layout.fillWidth: true
+        Layout.alignment: Qt.AlignTop
+        Layout.preferredWidth: row.quotaColumnWidth
+        Layout.minimumWidth: 0
         spacing: 4
         Accessible.role: Accessible.ProgressBar
         Accessible.name: title + " quota"
@@ -217,6 +266,23 @@ Rectangle {
                 color: meter.stale ? Theme.subtext : meter.remaining <= 10 ? Theme.yellow : Theme.accent
                 Behavior on width { NumberAnimation { duration: Tokens.animMedium; easing.type: Easing.OutCubic } }
             }
+        }
+        TextMetrics {
+            id: resetMeasure
+            font: resetLabel.font
+            text: row.compact ? meter.resetText : ""
+        }
+        PanelText {
+            id: resetLabel
+            objectName: meter.objectName + "-reset"
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            opacity: meter.known ? 1 : 0
+            text: resetMeasure.advanceWidth > width ? meter.resetText.replace(" · ", "\n") : meter.resetText
+            color: Theme.subtext
+            font.pixelSize: Tokens.captionSize
+            font.features: ({tnum: 1})
+            Accessible.ignored: true
         }
     }
 }

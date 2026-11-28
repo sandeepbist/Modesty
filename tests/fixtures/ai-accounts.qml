@@ -34,11 +34,12 @@ ShellRoot {
         property int switchCalls: 0
         property int refreshCalls: 0
         property int setupCalls: 0
+        readonly property real referenceTime: Math.floor(Date.now() / 1000)
         property var threads: [{id: "t1", title: "Fixture thread", accountId: "a1", busy: false}, {id: "t2", title: "Second thread", accountId: "a2", busy: true},
             ...Array.from({length: 28}, (_, i) => ({id: "other-" + i, title: "A long thread title ".repeat(10) + i, project: "A long project name", accountId: "a1", busy: false}))]
         property var accounts: [
             {id: "a1", label: "Codex", email: "personal@example.test", plan: "Plus", status: "ready", updatedAt: Date.now()/1000, windows: [
-                {id: "primary", period: "session", label: "Session", usedPercent: 42, resetsAt: Date.now()/1000 + 3661},
+                {id: "primary", period: "session", label: "Session", usedPercent: 42, resetsAt: referenceTime + 3661},
                 {id: "secondary", period: "weekly", label: "Weekly", usedPercent: 27, resetsAt: Date.now()/1000 + 300000}
             ], resetCredits: 0, canSwitch: true, canSelect: false},
             {id: "a2", label: "Work", email: "work@example.test", plan: "Pro", status: "stale", updatedAt: null, windows: [
@@ -120,7 +121,18 @@ ShellRoot {
             verify(!findChild(panel, "account-details-a1"), "Account facts are visible without disclosure");
             compare(findChild(panel, "account-name-a1").text, "personal@example.test");
             compare(findChild(panel, "account-plan-a4").text, "Free");
-            compare(findChild(panel, "account-credits-a5").Accessible.name, "3 usage reset credits");
+            const creditChip = findChild(panel, "account-credits-a1");
+            const creditCount = findChild(panel, "account-credit-count-a1");
+            compare(creditCount.text, "0 resets");
+            verify(creditChip.visible && !creditChip.available);
+            compare(findChild(panel, "account-credit-count-a2").text, "— resets");
+            verify(!findChild(panel, "account-credits-a3").visible);
+            compare(findChild(panel, "account-credits-a5").Accessible.name, "3 reset credits available");
+            verify(findChild(panel, "account-credits-a5").available);
+            fixture.accounts = fixture.accounts.map(account => account.id === "a1"
+                ? Object.assign({}, account, {resetCredits: 1}) : account);
+            compare(creditCount.text, "1 reset");
+            verify(creditChip.available, "New reset credits appear without reopening the panel");
             for (const id of ["a1", "a2", "a3", "a4", "a5"]) {
                 const session = findChild(panel, "account-5h-" + id);
                 const weekly = findChild(panel, "account-weekly-" + id);
@@ -131,6 +143,37 @@ ShellRoot {
             compare(findChild(panel, "account-5h-a2").valueText, "—");
             compare(findChild(panel, "account-weekly-a2").valueText, "0%");
             compare(findChild(panel, "account-weekly-a3").valueText, "—");
+            const sessionReset = findChild(panel, "account-5h-a1-reset");
+            const weeklyReset = findChild(panel, "account-weekly-a1-reset");
+            const sessionDate = new Date((fixture.referenceTime + 3661) * 1000);
+            const weeklyDate = new Date(fixture.accounts[0].windows[1].resetsAt * 1000);
+            const now = panel.now;
+            panel.now = fixture.referenceTime;
+            compare(sessionReset.text, "1h 01m · " + Qt.formatDateTime(sessionDate, "HH:mm"));
+            compare(weeklyReset.text, Qt.formatDateTime(weeklyDate, "d MMM · HH:mm"));
+            verify(sessionReset.visible && !sessionReset.truncated && weeklyReset.visible && !weeklyReset.truncated);
+            Preferences.set("use24Hour", false);
+            compare(sessionReset.text, "1h 01m · " + Qt.formatDateTime(sessionDate, "h:mm AP"));
+            panel.now = fixture.referenceTime + 3616;
+            compare(sessionReset.text, "45s · " + Qt.formatDateTime(sessionDate, "h:mm AP"));
+            verify(!sessionReset.truncated && !weeklyReset.truncated, "Local reset times fit in 12-hour format");
+            panel.now = fixture.referenceTime + 3661;
+            compare(sessionReset.text, "Reset due");
+            panel.now = now;
+            const displayWidth = island.surface.availableWidth;
+            island.surface.availableWidth = 390;
+            tryVerify(() => panel.compact && scroll.contentHeight <= scroll.height + 1
+                && Math.abs(stage().height - stage().targetHeight) < 2, 3000, "Five accounts fit in the narrow island");
+            verify(!sessionReset.truncated && !weeklyReset.truncated, "Reset times stay readable in the narrow island");
+            for (const name of ["accounts-setup", "accounts-autopilot", "accounts-refresh", "accounts-thread-view"]) {
+                const action = findChild(panel, name);
+                tryVerify(() => action.visible && action.mapToItem(panel, action.width, 0).x <= panel.width, 1000,
+                    name + " stays inside the narrow footer");
+            }
+            island.surface.availableWidth = displayWidth;
+            Preferences.set("use24Hour", true);
+            tryVerify(() => !panel.compact && scroll.contentHeight <= scroll.height + 1
+                && Math.abs(stage().height - stage().targetHeight) < 2, 3000);
             mouseClick(findChild(panel, "account-card-a1"), 20, 20);
             compare(fixture.globalSwitchCalls, 0, "Rendering and card clicks never switch");
             wait(100);
