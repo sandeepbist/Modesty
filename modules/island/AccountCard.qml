@@ -237,24 +237,13 @@ Rectangle {
                 else Hints.hide(meter);
             }
         }
-        RowLayout {
+        PanelText {
             Layout.fillWidth: true
-            spacing: 4
-            PanelText {
-                Layout.fillWidth: true
-                visible: row.compact
-                text: meter.title
-                font.pixelSize: Tokens.captionSize
-                color: Theme.subtext
-            }
-            PanelText {
-                Layout.fillWidth: !row.compact
-                text: meter.valueText
-                color: meter.stale ? Theme.subtext : meter.known && meter.remaining <= 10 ? Theme.yellow : Theme.text
-                font.pixelSize: Tokens.labelSize
-                font.weight: Font.DemiBold
-                font.features: ({tnum: 1})
-            }
+            text: meter.valueText
+            color: meter.stale ? Theme.subtext : meter.known && meter.remaining <= 10 ? Theme.yellow : Theme.text
+            font.pixelSize: Tokens.labelSize
+            font.weight: Font.DemiBold
+            font.features: ({tnum: 1})
         }
         Rectangle {
             Layout.fillWidth: true
