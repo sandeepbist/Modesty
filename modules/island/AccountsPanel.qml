@@ -20,6 +20,13 @@ FocusScope {
     readonly property string selectedThreadId: controller.threadId || ""
     readonly property var selectedThread: threads.find(thread => thread.id === selectedThreadId) || null
     readonly property var accounts: controller.accounts || []
+    readonly property var resumeThread: {
+        if (controller.standalone) return null;
+        const candidates = threadView ? [selectedThread] : threads.filter(thread => thread.accountId === controller.activeAccountId);
+        const resumable = candidates.filter(thread => thread?.resumeRunId && !accounts.find(account =>
+            account.id === thread.accountId)?.windows?.some(window => window.usedPercent >= 100 && window.resetsAt > panel.now));
+        return resumable.length === 1 ? resumable[0] : null;
+    }
     readonly property int quotaColumnWidth: Math.max(120, 10 * Tokens.captionSize)
     readonly property bool compact: width < 2 * quotaColumnWidth + 230
     readonly property real viewportHeight: Math.min(height, parent?.viewportHeight ?? height)
@@ -202,8 +209,10 @@ FocusScope {
                 Layout.leftMargin: 12; Layout.rightMargin: 12
                 visible: !panel.choosingThread && !panel.controller.error && !!text
                 text: panel.controller.switchingThread ? "Switching thread…"
-                    : panel.controller.switchingGlobal ? "Switching accounts…"
+                    : panel.controller.switchingGlobal && !panel.controller.queuedAccountId ? "Switching accounts…"
+                    : panel.controller.resuming ? "Resuming thread…"
                     : panel.switchFeedback || panel.controller.notice
+                        || (panel.controller.queuedAccountId ? "Account switch queued for T3 startup" : "")
                         || (panel.threadView && panel.selectedThread?.busy ? "Switch available when the thread is idle." : "")
                 color: Theme.subtext
                 font.pixelSize: Tokens.captionSize
@@ -258,6 +267,16 @@ FocusScope {
                             onClicked: panel.controller.setup()
                         }
                         Item { Layout.fillWidth: true }
+                        IconButton {
+                            objectName: "accounts-resume"
+                            visible: !!panel.resumeThread && !panel.choosingThread
+                            enabled: !panel.controller.busy
+                            icon: "play_arrow"
+                            label: panel.resumeThread ? "Resume " + panel.resumeThread.title : "Resume thread"
+                            color: Theme.accent
+                            Accessible.onPressAction: if (enabled) clicked()
+                            onClicked: panel.controller.resumeThread(panel.resumeThread)
+                        }
                         IconButton {
                             objectName: "accounts-autopilot"
                             icon: "bolt"

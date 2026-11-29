@@ -25,6 +25,17 @@ export function selectable(thread) {
     thread.lineage?.kind !== 'subagent';
 }
 
+export function activeThread(thread) {
+  return selectable(thread) && thread.settledOverride !== 'settled' &&
+    (!thread.settledAt || thread.settledOverride === 'active') &&
+    !(Date.parse(thread.snoozedUntil) > Date.now());
+}
+
+export function quotaResumeRun(thread) {
+  return activeThread(thread) && !isBusy(thread) && thread.status === 'failed' && thread.lastErrorClass === 'usage_limit'
+    ? thread.latestRunId ?? '' : '';
+}
+
 export function threadRecency(thread) {
   return Math.max(timestamp(thread.lastVisitedAt) ?? 0, timestamp(thread.latestUserAuthoredMessageAt) ?? 0,
     timestamp(thread.latestRunRequestedAt) ?? 0) || (timestamp(thread.updatedAt) ?? 0);
@@ -124,7 +135,7 @@ function planMoves(config, snapshot, target, pending) {
   let skipped = 0;
   for (const thread of list(snapshot.threads)) {
     const current = providers.get(thread?.providerInstanceId);
-    if (!current || !selectable(thread) || thread.providerInstanceId === target.instanceId) continue;
+    if (!current || !activeThread(thread) || thread.providerInstanceId === target.instanceId) continue;
     if (waiting && waiting.get(thread.id) !== thread.providerInstanceId) continue;
     const reason = compatibilityReason(thread, current, target, config.settings);
     if (reason) { skipped++; continue; }

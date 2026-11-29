@@ -13,8 +13,10 @@ Singleton {
     property string warning: ""
     property bool autopilotEnabled: false
     property int threshold: 90
-    property bool automationEdited: false
+    property bool stateEdited: false
     property var pending: null
+    property string queuedAccountId: ""
+    property string requestedAccountId: ""
     property var snapshot: ({threads: [], accounts: []})
     property double quotaCheckedAt: 0
     property string operation: ""
@@ -24,6 +26,7 @@ Singleton {
     readonly property bool refreshing: operation === "status" || operation === "refresh"
     readonly property bool switchingThread: operation === "switch"
     readonly property bool switchingGlobal: operation === "switch-global"
+    readonly property bool resuming: operation === "resume"
     readonly property bool standalone: snapshot.standalone === true
     readonly property string activeAccountId: snapshot.activeAccountId || ""
     readonly property int pendingCount: pending ? Object.keys(pending.threads).length : 0
@@ -41,8 +44,10 @@ Singleton {
             : !root.threadId ? "Select a T3 Code thread first."
             : account.threadSwitchReasons?.[root.threadId] ?? "Refresh before switching accounts.";
         return Object.assign({}, account, {canSwitch: !reason, switchReason: reason,
-            canSelect: root.connected && account.canSelect,
-            selectReason: root.connected ? account.selectReason : root.standalone ? "Open T3 Code to switch accounts." : "Refresh before switching accounts."});
+            canSelect: root.connected ? account.canSelect : root.standalone && account.canQueueSwitch,
+            selectReason: root.connected ? account.selectReason : root.standalone && account.canQueueSwitch
+                ? (root.queuedAccountId === account.id ? "Cancel queued switch" : "Switch when T3 Code opens")
+                : "Refresh before switching accounts."});
     })
     readonly property string helper: decodeURIComponent(Qt.resolvedUrl("../scripts/ai-accounts.mjs").toString().replace("file://", ""))
 
@@ -65,7 +70,14 @@ Singleton {
         if (accounts.some(account => account.id === id && account.canSwitch)) request("switch", id);
     }
     function switchGlobal(id: string): void {
-        if (accounts.some(account => account.id === id && account.canSelect)) request("switch-global", id);
+        if (busy || !accounts.some(account => account.id === id && account.canSelect)) return;
+        if (queuedAccountId === id) {
+            queuedAccountId = "";
+            saveState();
+        } else request("switch-global", id);
+    }
+    function resumeThread(thread): void {
+        if (connected && thread?.resumeRunId) request("resume", thread.accountId, thread.id, thread.resumeRunId);
     }
     function setAutopilot(enabled: bool): void {
         if (!opened || Preferences.preview || Session.isLocked() || enabled === autopilotEnabled) return;
@@ -79,13 +91,17 @@ Singleton {
         saveAutomation();
     }
     function saveAutomation(): void {
-        automationEdited = true;
         if (operation === "tick") stopRequest();
-        saveDelay.restart();
+        saveState();
         checkSoon.restart();
     }
+    function saveState(): void {
+        stateEdited = true;
+        saveDelay.restart();
+    }
     function poll(): void {
-        if (opened && !connected) request("status");
+        if (queuedAccountId && !Session.isLocked()) request("switch-global", queuedAccountId);
+        else if (opened && !connected) request("status");
         else if (autopilotEnabled || pending) request("tick");
         else if (opened) request("status");
     }
@@ -94,14 +110,16 @@ Singleton {
         if (addingAccount) stopRequest();
         else request("add");
     }
-    function request(action: string, account = ""): void {
+    function request(action: string, account = "", targetThread = threadId, resumeRunId = ""): void {
         const background = action === "tick" && (autopilotEnabled || pending);
-        if ((!background && (!opened || Session.isLocked())) || busy || reader.running || Preferences.preview) return;
+        const applyingQueue = action === "switch-global" && account && account === queuedAccountId;
+        if ((!background && ((!opened && !applyingQueue) || Session.isLocked())) || busy || reader.running || Preferences.preview) return;
         if (!background) { notice = ""; warning = ""; }
         error = "";
         operation = action;
-        reader.command = ["node", helper, action, threadId, account,
-            JSON.stringify({autopilot: autopilotEnabled, threshold, pending, progress: true})];
+        requestedAccountId = account;
+        reader.command = ["node", helper, action, targetThread, account,
+            JSON.stringify({autopilot: autopilotEnabled, threshold, pending, resumeRunId, progress: true})];
         deadline.restart();
         reader.running = true;
     }
@@ -141,12 +159,26 @@ Singleton {
         const background = operation === "tick";
         const wasAdding = addingAccount;
         const wasRefreshing = refreshing;
+        const wasSwitchingGlobal = switchingGlobal;
         operation = "";
         let data;
         try { data = JSON.parse(text); }
         catch (exception) { data = { error: "The quota reader did not respond. Check that Node.js 22 or newer is installed." }; }
+        if (wasSwitchingGlobal && data.waitingForT3) {
+            if (queuedAccountId !== requestedAccountId) {
+                queuedAccountId = requestedAccountId;
+                saveState();
+            }
+            connected = false;
+            if (!Session.isLocked()) snapshot = Object.assign({}, snapshot, {standalone: true, threads: []});
+            return;
+        }
         const received = Array.isArray(data.threads) && Array.isArray(data.accounts);
         if (received) pending = data.pending || null;
+        if (wasSwitchingGlobal && queuedAccountId && received && (!data.error || queuedAccountId === requestedAccountId)) {
+            queuedAccountId = "";
+            saveState();
+        }
         if (Session.isLocked()) return;
         if (wasAdding && !received) { error = data.error || "Could not add the account."; return; }
         connected = received && data.standalone !== true;
@@ -171,14 +203,15 @@ Singleton {
         printErrors: false
         Component.onCompleted: if (path) stateFile.text()
         onLoaded: {
-            if (root.automationEdited) return;
+            if (root.stateEdited) return;
             try {
                 const data = JSON.parse(text());
                 if (Number.isInteger(data.threshold) && data.threshold >= 1 && data.threshold <= 100) root.threshold = data.threshold;
                 root.autopilotEnabled = data.autopilot === true;
-                if (root.autopilotEnabled) checkSoon.restart();
+                if (typeof data.queuedAccountId === "string") root.queuedAccountId = data.queuedAccountId;
+                if (root.autopilotEnabled || root.queuedAccountId) checkSoon.restart();
             } catch (exception) {
-                root.error = "Could not read saved Autopilot settings.";
+                root.error = "Could not read saved account preferences.";
             }
         }
     }
@@ -188,11 +221,11 @@ Singleton {
         onTriggered: {
             if (writer.running) { restart(); return; }
             writer.command = ["python3", Qt.resolvedUrl("../scripts/preferences.py").toString().replace("file://", ""),
-                JSON.stringify({autopilot: root.autopilotEnabled, threshold: root.threshold}), "--ai-accounts"];
+                JSON.stringify({autopilot: root.autopilotEnabled, threshold: root.threshold, queuedAccountId: root.queuedAccountId}), "--ai-accounts"];
             writer.running = true;
         }
     }
-    Process { id: writer; onExited: code => { if (code !== 0) root.error = "Could not save Autopilot settings."; } }
+    Process { id: writer; onExited: code => { if (code !== 0) root.error = "Could not save account preferences."; } }
     Timer {
         id: checkSoon
         interval: 650
@@ -207,8 +240,8 @@ Singleton {
         onExited: code => { if (code !== 0) root.finish(""); }
     }
     Timer {
-        interval: root.pendingCount ? 15000 : root.autopilotEnabled ? 75000 : 300000
-        running: !Preferences.preview && (root.opened || root.autopilotEnabled || root.pendingCount > 0)
+        interval: root.queuedAccountId ? 2500 : root.pendingCount ? 15000 : root.autopilotEnabled ? 75000 : 300000
+        running: !Preferences.preview && (root.opened || root.queuedAccountId || root.autopilotEnabled || root.pendingCount > 0)
         repeat: true
         onTriggered: root.poll()
     }
@@ -225,7 +258,7 @@ Singleton {
         target: Session
         function onLockedChanged() {
             if (!Session.isLocked()) {
-                if (root.autopilotEnabled || root.pendingCount) checkSoon.restart();
+                if (root.queuedAccountId || root.autopilotEnabled || root.pendingCount) checkSoon.restart();
                 return;
             }
             if (root.opened) IslandState.closeMenu();
