@@ -127,14 +127,17 @@ Press **Super + Alt + A** to view Codex accounts, remaining 5-hour and weekly
 quota, reset times, and available reset credits. Quota reading requires Node.js
 22 or newer and Codex CLI. It also works when T3 Code is closed.
 
-To add or switch accounts, open T3 Code and install its CLI. **Add account** opens
+To add accounts, open T3 Code and install its CLI. **Add account** opens
 ChatGPT sign-in in your browser. Modesty gives the added account its own login
 and uses the same Codex home so compatible threads can continue. See
 [T3 Code's multi-account guide](https://github.com/pingdotgg/t3code/blob/main/docs/user/providers-codex.md#use-multiple-accounts).
 
-**Switch** changes the T3 Code default and moves compatible threads once they
-are idle. Use **Switch one thread** to choose a single thread. Existing threads keep their
-model and options. Project defaults still apply to new threads.
+**Switch** changes the T3 Code default and moves compatible active threads once
+they are idle. Settled and snoozed threads keep their account. A switch requested
+while T3 Code is closed applies when its backend starts. Use **Switch one thread**
+to choose a single thread. The play button resumes a quota-stopped thread using
+its confirmed account. Existing threads keep their model and options. Project
+defaults still apply to new threads.
 
 **Autopilot** is off by default. When enabled, it checks quotas while Modesty and
 T3 Code run, even with the panel closed. Set **Switch at** to the percentage used.

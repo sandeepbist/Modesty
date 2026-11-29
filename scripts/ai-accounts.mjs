@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { constants, access, readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -9,8 +10,8 @@ import { isDeepStrictEqual, promisify } from 'node:util';
 import { readCodexProviders } from './ai-account-codex.mjs';
 import { addAccount } from './ai-account-login.mjs';
 import {
-  autopilotDecision, chatGptEmail, codexProviders, compatibilityReason, globalReason, isBusy, list, selectable,
-  switchReason, switchThread, switchWholeAccount, threadRecency, timestamp,
+  activeThread, autopilotDecision, chatGptEmail, codexProviders, compatibilityReason, globalReason, isBusy, list,
+  quotaResumeRun, selectable, switchReason, switchThread, switchWholeAccount, threadRecency, timestamp,
 } from './ai-account-routing.mjs';
 
 const exec = promisify(execFile);
@@ -55,7 +56,7 @@ export function projectDashboard(config, snapshot, selectedId, now = Date.now() 
   const activeAccountId = byId.get(config.settings?.defaultModelSelection?.instanceId)?.instanceId ?? '';
   const projects = new Map(list(snapshot.projects).map(p => [p.id, p.title]));
   const recent = snapshot.threads.filter(t => selectable(t) && byId.has(t.providerInstanceId));
-  recent.sort((a, b) => threadRecency(b) - threadRecency(a));
+  recent.sort((a, b) => Number(activeThread(b)) - Number(activeThread(a)) || threadRecency(b) - threadRecency(a));
   const thread = recent.find(t => t.id === selectedId) ?? (recent.length === 1 ? recent[0] : null);
   const visibleThreads = recent.slice(0, 30);
   if (thread && !visibleThreads.includes(thread)) visibleThreads[visibleThreads.length - 1] = thread;
@@ -63,7 +64,7 @@ export function projectDashboard(config, snapshot, selectedId, now = Date.now() 
     activeAccountId,
     threadId: thread?.id ?? '',
     threads: visibleThreads.map(t => ({ id: t.id, title: name(t.title, 'Untitled thread'),
-      project: name(projects.get(t.projectId)), accountId: t.providerInstanceId, busy: isBusy(t) })),
+      project: name(projects.get(t.projectId)), accountId: t.providerInstanceId, busy: isBusy(t), resumeRunId: quotaResumeRun(t) })),
     accounts: visibleProviders(providers, config.settings, snapshot.threads).map(p => {
       const limits = p.usageLimits;
       const signedOut = p.auth?.status === 'unauthenticated';
@@ -81,6 +82,7 @@ export function projectDashboard(config, snapshot, selectedId, now = Date.now() 
       return { id: p.instanceId, label: name(p.displayName, 'Codex'), email: name(p.auth?.email),
         plan: name(p.auth?.label).replace(/^ChatGPT\b\s*/i, '').replace(/\s*Subscription$/i, ''),
         status, updatedAt, windows, available: p.availability !== 'unavailable', canSelect: !selectReason, selectReason,
+        canQueueSwitch: p.auth?.status === 'authenticated' && p.auth.type === 'chatgpt' && p.enabled !== false,
         quotaHint: p.quotaHint || (limits?.needsUsageAccess ? 'Allow usage access for this provider in T3 Code.'
           : p.auth?.subscriptionSharing ? 'See limits in this account’s ChatGPT usage settings.'
           : p.availability === 'unavailable' ? 'T3 Code could not load this account.' : ''),
@@ -106,7 +108,7 @@ async function connect(base, scopes) {
     port = record.port;
     host = ['::', '::1', '[::1]'].includes(record.host) ? '[::1]' : '127.0.0.1';
   } catch {
-    throw new Error('Open T3 Code on this machine, then refresh.');
+    throw Object.assign(new Error('Open T3 Code on this machine, then refresh.'), { code: 'T3_OFFLINE' });
   }
   const installed = join(homedir(), '.t3', 'bin', 't3');
   const t3 = await access(installed, constants.X_OK).then(() => installed, () => 't3');
@@ -177,20 +179,40 @@ export async function syncDashboard(action, selectedId, accountId, call, shell, 
   if (pending?.automatic && !autopilot) pending = null;
   let [config, snapshot] = await Promise.all([call('server.getConfig'), shell(action === 'switch-global' || (action === 'tick' && !!pending))]);
   let error = '', notice = '', warning = '';
-  if (action === 'switch') {
+  if (action === 'switch' || action === 'resume') {
     const needsFullSnapshot = !list(snapshot.threads).some(t => t.id === selectedId);
     if (needsFullSnapshot && selectedId) snapshot = await shell(true);
     const thread = list(snapshot.threads).find(t => selectable(t) && t.id === selectedId);
     const find = id => codexProviders(config).find(p => p.instanceId === id);
     const current = find(thread?.providerInstanceId);
     const target = find(accountId);
-    error = current ? switchReason(thread, current, target, config.settings) : 'Choose a local Codex thread.';
-    if (!error) {
+    if (action === 'switch') {
+      error = current ? switchReason(thread, current, target, config.settings) : 'Choose a local Codex thread.';
+    }
+    if (action === 'resume') {
+      if (!current || thread.modelSelection?.instanceId !== accountId || thread.providerInstanceId !== accountId ||
+          !options.resumeRunId || quotaResumeRun(thread) !== options.resumeRunId) {
+        error = 'This thread changed. Refresh before resuming.';
+      } else {
+        try {
+          await call('orchestration.dispatchCommand', {
+            type: 'message.dispatch', commandId: randomUUID(), threadId: thread.id, messageId: randomUUID(),
+            text: '', attachments: [], modelSelection: thread.modelSelection,
+            manualContinuationOfRunId: options.resumeRunId, dispatchMode: { type: 'start_immediately' },
+            createdBy: 'user', creationSource: 'web',
+          });
+          notice = 'Resume requested';
+        } catch {
+          error = 'T3 Code did not confirm the resume. Check the thread before retrying.';
+        }
+        snapshot = await shell(needsFullSnapshot);
+      }
+    } else if (!error) {
       await switchThread(thread, target, call);
       snapshot = await shell(needsFullSnapshot);
       const updated = list(snapshot.threads).find(t => t.id === thread.id);
       if (updated?.providerInstanceId === target.instanceId) {
-        notice = `Next turn uses ${name(target.displayName, 'the selected account')}.`;
+        notice = `Thread switched to ${name(target.displayName, 'the selected account')}.`;
         if (pending?.threads[thread.id]) {
           const threads = { ...pending.threads };
           delete threads[thread.id];
@@ -273,7 +295,7 @@ async function run(action, selectedId, accountId, options, base) {
     }
   }
   const scopes = [];
-  if (action === 'switch' || action === 'switch-global' || action === 'tick') scopes.push('orchestration:operate');
+  if (['switch', 'switch-global', 'resume', 'tick'].includes(action)) scopes.push('orchestration:operate');
   if (action === 'switch-global' || (action === 'tick' && options.autopilot === true)) scopes.push('settings:write');
   const refreshing = action === 'status' || action === 'refresh';
   const onReading = refreshing && options.progress === true ? (provider, settings) => {
@@ -289,6 +311,7 @@ async function run(action, selectedId, accountId, options, base) {
       return standalone ? { ...dashboard, standalone: true } : dashboard;
     });
   } catch (error) {
+    if (action === 'switch-global' && accountId && error.code === 'T3_OFFLINE') return { waitingForT3: true };
     if (!refreshing) throw error;
     const dashboard = projectDashboard(await readCodexProviders(base, undefined, onReading), { threads: [] }, '');
     const warning = dashboard.accounts.every(account => account.status === 'unavailable')
@@ -300,7 +323,7 @@ async function run(action, selectedId, accountId, options, base) {
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const [action, threadId = '', accountId = '', state = '{}'] = process.argv.slice(2);
   try {
-    if (!['status', 'refresh', 'switch', 'switch-global', 'tick', 'add'].includes(action)) throw new Error('Unknown account action.');
+    if (!['status', 'refresh', 'switch', 'switch-global', 'resume', 'tick', 'add'].includes(action)) throw new Error('Unknown account action.');
     const base = resolve(process.env.T3CODE_HOME || join(homedir(), '.t3'));
     console.log(JSON.stringify(await run(action, threadId, accountId, JSON.parse(state), base)));
   } catch (error) {

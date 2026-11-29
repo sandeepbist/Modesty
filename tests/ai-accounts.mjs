@@ -78,7 +78,7 @@ async function rpc(method, payload) {
 }
 const shell = async () => current;
 dashboard = await syncDashboard('switch', 'work', 'backup', rpc, shell);
-assert.match(dashboard.notice, /Next turn uses backup/);
+assert.match(dashboard.notice, /Thread switched to backup/);
 assert.deepEqual(dashboard.threads.map(t => t.accountId), ['backup', 'main']);
 assert.equal(writes.length, 1);
 
@@ -102,12 +102,33 @@ assert.equal(writes.length, 2, 'Never resubmit a switch after a missing acknowle
 
 outcome = 'lost acknowledgement';
 dashboard = await syncDashboard('switch', 'work', 'backup', rpc, shell);
-assert.match(dashboard.notice, /Next turn uses backup/);
+assert.match(dashboard.notice, /Thread switched to backup/);
 assert.equal(writes.length, 3);
 current = snapshot;
 outcome = 'commit';
 dashboard = await syncDashboard('switch', 'work', 'backup', rpc, async full => full ? current : { threads: [spare] });
 assert.equal(dashboard.threads.find(t => t.id === 'work').accountId, 'backup', 'Recover a selected thread omitted by the compact snapshot');
+
+const limitedThread = { ...thread, providerInstanceId: 'backup', modelSelection: { ...selection, instanceId: 'backup' },
+  status: 'failed', lastErrorClass: 'usage_limit', latestRunId: 'limited-run' };
+const resumeSnapshot = async () => ({ threads: [limitedThread] });
+const dispatched = [];
+const resumeRpc = async (method, payload) => {
+  if (method === 'server.getConfig') return config;
+  assert.equal(method, 'orchestration.dispatchCommand');
+  dispatched.push(payload);
+};
+dashboard = await syncDashboard('resume', 'work', 'main', resumeRpc, resumeSnapshot, { resumeRunId: 'limited-run' });
+assert.match(dashboard.error, /thread changed/);
+dashboard = await syncDashboard('resume', 'work', 'backup', resumeRpc, resumeSnapshot, { resumeRunId: 'older-run' });
+assert.match(dashboard.error, /thread changed/);
+assert.equal(dispatched.length, 0);
+dashboard = await syncDashboard('resume', 'work', 'backup', resumeRpc, resumeSnapshot, { resumeRunId: 'limited-run' });
+assert.equal(dashboard.notice, 'Resume requested');
+assert.equal(dispatched.length, 1);
+assert.equal(dispatched[0].manualContinuationOfRunId, 'limited-run');
+assert.deepEqual(dispatched[0].modelSelection, limitedThread.modelSelection);
+assert.equal(dispatched[0].text, '');
 
 const routingConfig = structuredClone(config);
 routingConfig.settings = { defaultModelSelection: selection, projectSettingsOverrides: {
@@ -128,7 +149,8 @@ usage('third', 15);
 usage('isolated', 0);
 let routingThreads = [{ ...thread }, { ...spare, pendingBackgroundTasks: [{ taskId: 'job' }] },
   { ...thread, id: 'protected', projectId: 'protected' }, { ...thread, id: 'archived', archivedAt: checkedAt },
-  { ...thread, id: 'workflow', workflowRun: {} }];
+  { ...thread, id: 'workflow', workflowRun: {} }, { ...thread, id: 'settled', settledAt: checkedAt },
+  { ...thread, id: 'snoozed', snoozedUntil: resetsAt }, { ...thread, id: 'manual-settle', settledOverride: 'settled' }];
 const routingWrites = [];
 let allowDefaultWrite = true;
 let failedProbe = '';
@@ -313,7 +335,7 @@ createInterface({ input: process.stdin }).on('line', line => {
     denied: { ...preset('quota-denied'), usageAccess: 'denied' },
     disabled: { ...preset('quota-disabled'), enabled: false }
   } }));
-  const disconnected = (action, options = {}) => execFileSync(process.execPath, [linked, action, '', '', JSON.stringify(options)], {
+  const disconnected = (action, options = {}, account = '') => execFileSync(process.execPath, [linked, action, '', account, JSON.stringify(options)], {
     env: { ...process.env, T3CODE_HOME: temporary, CODEX_ACCESS_TOKEN: 'ignored-fixture-token' },
     encoding: 'utf8', timeout: 15000,
   });
@@ -332,6 +354,7 @@ createInterface({ input: process.stdin }).on('line', line => {
     assert.equal(result.accounts[0].resetCreditExpiresAt, 2000001000);
   }
   assert.match(JSON.parse(disconnected('switch-global')).error, /Open T3 Code/);
+  assert.deepEqual(JSON.parse(disconnected('switch-global', {}, 'backup')), { waitingForT3: true });
   const progress = disconnected('refresh', { progress: true }).trim().split('\n').map(line => JSON.parse(line));
   const final = progress.pop();
   assert.equal(final.standalone, true);

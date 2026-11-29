@@ -18,6 +18,8 @@ ShellRoot {
         property bool refreshing: false
         property bool switchingThread: false
         property bool switchingGlobal: false
+        property bool resuming: false
+        property string queuedAccountId: ""
         property bool standalone: false
         property bool addingAccount: false
         property string error: ""
@@ -34,6 +36,7 @@ ShellRoot {
         property int switchCalls: 0
         property int refreshCalls: 0
         property int setupCalls: 0
+        property int resumeCalls: 0
         readonly property real referenceTime: Math.floor(Date.now() / 1000)
         property var threads: [{id: "t1", title: "Fixture thread", accountId: "a1", busy: false}, {id: "t2", title: "Second thread", accountId: "a2", busy: true},
             ...Array.from({length: 28}, (_, i) => ({id: "other-" + i, title: "A long thread title ".repeat(10) + i, project: "A long project name", accountId: "a1", busy: false}))]
@@ -55,6 +58,7 @@ ShellRoot {
             ], resetCredits: 3, canSwitch: true, canSelect: true}
         ]
         function refresh() { refreshCalls++; }
+        function resumeThread(thread) { if (thread.resumeRunId) resumeCalls++; }
         function selectThread(id) { threadId = id; error = ""; notice = ""; }
         function switchAccount(id) {
             switchCalls++;
@@ -288,6 +292,23 @@ ShellRoot {
             verify(!findChild(panel, "accounts-standalone"));
             verify(!add.enabled && findChild(panel, "accounts-refresh").enabled, "CLI mode keeps quota refresh available");
             fixture.standalone = false;
+            const originalThreads = fixture.threads;
+            fixture.threads = fixture.threads.map(thread => thread.id === "t1"
+                ? Object.assign({}, thread, {accountId: "a1", resumeRunId: "blocked-run"}) : thread);
+            const resume = findChild(panel, "accounts-resume");
+            tryVerify(() => resume.visible && resume.enabled && Math.abs(stage().height - stage().targetHeight) < 2, 3000);
+            mouseClick(resume);
+            compare(fixture.resumeCalls, 1, "The play button resumes one confirmed thread explicitly");
+            fixture.threads = originalThreads;
+            AiAccounts.operation = "switch-global";
+            AiAccounts.requestedAccountId = "a5";
+            AiAccounts.finish(JSON.stringify({waitingForT3: true}));
+            compare(AiAccounts.queuedAccountId, "a5");
+            compare(AiAccounts.activeAccountId, "a1", "Selecting offline does not claim the default changed");
+            AiAccounts.operation = "switch-global";
+            AiAccounts.finish(JSON.stringify({accounts: fixture.accounts, threads: fixture.threads, activeAccountId: "a5"}));
+            compare(AiAccounts.queuedAccountId, "");
+            compare(AiAccounts.activeAccountId, "a5");
             AiAccounts.operation = "refresh";
             const reading = Object.assign({}, AiAccounts.snapshot.accounts[0], {resetCredits: 2});
             AiAccounts.receive(JSON.stringify({quotaReading: reading, activeAccountId: "a1"}));

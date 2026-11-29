@@ -195,7 +195,7 @@ Rectangle {
                 anchors.centerIn: parent
                 visible: !row.inUse && row.account.status !== "signed-out"
                 enabled: row.switchingAllowed
-                icon: "swap_horiz"
+                icon: !row.threadView && row.controller.queuedAccountId === row.account.id ? "schedule" : "swap_horiz"
                 label: row.switchReason
                 background: Theme.surfaceSolid
                 onClicked: row.requestSwitch()
