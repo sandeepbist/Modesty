@@ -123,15 +123,15 @@ ShellRoot {
             compare(findChild(panel, "account-plan-a4").text, "Free");
             const creditChip = findChild(panel, "account-credits-a1");
             const creditCount = findChild(panel, "account-credit-count-a1");
-            compare(creditCount.text, "0 resets");
+            compare(creditCount.text, "0");
             verify(creditChip.visible && !creditChip.available);
-            compare(findChild(panel, "account-credit-count-a2").text, "— resets");
+            compare(findChild(panel, "account-credit-count-a2").text, "—");
             verify(!findChild(panel, "account-credits-a3").visible);
             compare(findChild(panel, "account-credits-a5").Accessible.name, "3 reset credits available");
             verify(findChild(panel, "account-credits-a5").available);
             fixture.accounts = fixture.accounts.map(account => account.id === "a1"
                 ? Object.assign({}, account, {resetCredits: 1}) : account);
-            compare(creditCount.text, "1 reset");
+            compare(creditCount.text, "1");
             verify(creditChip.available, "New reset credits appear without reopening the panel");
             for (const id of ["a1", "a2", "a3", "a4", "a5"]) {
                 const session = findChild(panel, "account-5h-" + id);
@@ -278,9 +278,15 @@ ShellRoot {
             mouseClick(add);
             compare(fixture.setupCalls, 2, "Sign-in can be cancelled from the same button");
             fixture.standalone = true;
-            verify(findChild(panel, "accounts-standalone").visible);
+            verify(!findChild(panel, "accounts-standalone"));
             verify(!add.enabled && findChild(panel, "accounts-refresh").enabled, "CLI mode keeps quota refresh available");
             fixture.standalone = false;
+            AiAccounts.operation = "refresh";
+            const reading = Object.assign({}, AiAccounts.snapshot.accounts[0], {resetCredits: 2});
+            AiAccounts.receive(JSON.stringify({quotaReading: reading, activeAccountId: "a1"}));
+            verify(AiAccounts.refreshing, "A partial update keeps the refresh running");
+            compare(AiAccounts.snapshot.accounts[0].resetCredits, 2);
+            AiAccounts.operation = "";
             backup.forceActiveFocus();
             keyClick(Qt.Key_Escape);
             verify(!fixture.opened, "Escape closes the island panel");

@@ -102,8 +102,9 @@ Rectangle {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     text: row.identity
-                    font.pixelSize: Tokens.textSize(13)
-                    font.weight: row.inUse ? Font.DemiBold : Font.Medium
+                    font.pixelSize: Tokens.labelSize
+                    font.weight: Font.DemiBold
+                    font.letterSpacing: Tokens.titleTracking
                     HoverHandler {
                         onHoveredChanged: {
                             if (hovered && email.truncated) Hints.show(email, row.identity);
@@ -128,7 +129,7 @@ Rectangle {
                         objectName: "account-credits-" + row.account.id
                         readonly property bool available: row.creditsKnown && row.account.resetCredits > 0 && !row.creditsStale
                         visible: row.showCredits
-                        implicitWidth: badge.implicitWidth + 10
+                        implicitWidth: badge.implicitWidth + 8
                         Layout.minimumWidth: implicitWidth
                         implicitHeight: badge.implicitHeight + 4
                         radius: height / 2
@@ -151,13 +152,13 @@ Rectangle {
                             id: badge
                             anchors.centerIn: parent
                             spacing: 3
-                            Icon { icon: "restart_alt"; size: 12; color: credits.available ? Theme.accent : Theme.subtext }
+                            Icon { icon: "restart_alt"; size: 11; color: credits.available ? Theme.accent : Theme.subtext }
                             PanelText {
                                 objectName: "account-credit-count-" + row.account.id
-                                text: row.creditsKnown ? row.account.resetCredits + (row.account.resetCredits === 1 ? " reset" : " resets") : "— resets"
+                                text: row.creditsKnown ? String(row.account.resetCredits) : "—"
                                 color: credits.available ? Theme.text : Theme.subtext
-                                font.pixelSize: Tokens.captionSize
-                                font.weight: credits.available ? Font.Medium : Font.Normal
+                                font.pixelSize: Tokens.textSize(10)
+                                font.weight: Font.Medium
                                 font.features: ({tnum: 1})
                             }
                         }
@@ -250,7 +251,8 @@ Rectangle {
                 Layout.fillWidth: !row.compact
                 text: meter.valueText
                 color: meter.stale ? Theme.subtext : meter.known && meter.remaining <= 10 ? Theme.yellow : Theme.text
-                font.pixelSize: Tokens.textSize(12)
+                font.pixelSize: Tokens.labelSize
+                font.weight: Font.DemiBold
                 font.features: ({tnum: 1})
             }
         }
