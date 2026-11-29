@@ -6,7 +6,7 @@ import { codexBinary, withCodex } from './ai-account-codex.mjs';
 import { chatGptEmail, codexProviders } from './ai-account-routing.mjs';
 
 async function signIn(binary, shadowHomePath, openBrowser, signal) {
-  return withCodex(binary, shadowHomePath, true, signal, async (request, receive) => {
+  return withCodex(binary, shadowHomePath, true, signal, async ({ request, receive }) => {
     const { result: login } = await request('account/login/start', { type: 'chatgpt' });
     if (login?.type !== 'chatgpt' || !login.loginId || !login.authUrl) throw new Error('Codex could not start browser sign-in.');
     const url = new URL(login.authUrl);

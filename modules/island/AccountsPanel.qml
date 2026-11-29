@@ -210,16 +210,6 @@ FocusScope {
                 wrapMode: Text.WordWrap
                 Accessible.role: Accessible.StatusBar
             }
-            PanelText {
-                objectName: "accounts-standalone"
-                Layout.fillWidth: true
-                Layout.leftMargin: 12; Layout.rightMargin: 12
-                visible: panel.controller.standalone && !panel.threadView
-                text: "Codex CLI quotas · Open T3 Code to switch accounts"
-                color: Theme.subtext
-                font.pixelSize: Tokens.captionSize
-                wrapMode: Text.WordWrap
-            }
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 3
@@ -231,8 +221,8 @@ FocusScope {
                     spacing: 10
                     visible: !panel.compact && panel.accounts.length > 0
                     Item { Layout.fillWidth: true }
-                    PanelText { Layout.preferredWidth: panel.quotaColumnWidth; text: "5-hour left"; color: Theme.subtext; font.pixelSize: Tokens.captionSize }
-                    PanelText { Layout.preferredWidth: panel.quotaColumnWidth; text: "Weekly left"; color: Theme.subtext; font.pixelSize: Tokens.captionSize }
+                    PanelText { Layout.preferredWidth: panel.quotaColumnWidth; text: "5-hour"; color: Theme.subtext; font.pixelSize: Tokens.captionSize; font.weight: Font.Medium }
+                    PanelText { Layout.preferredWidth: panel.quotaColumnWidth; text: "Weekly"; color: Theme.subtext; font.pixelSize: Tokens.captionSize; font.weight: Font.Medium }
                     Item { Layout.preferredWidth: 32 }
                 }
                 Repeater {

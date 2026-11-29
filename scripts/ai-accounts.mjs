@@ -232,12 +232,12 @@ async function withT3(base, scopes, work) {
   }
 }
 
-function withCodexQuotas(base, call) {
+function withCodexQuotas(base, call, onReading) {
   let readings;
   return async (method, payload) => {
     const config = await call(method, payload);
     if (method !== 'server.getConfig') return config;
-    readings ??= readCodexProviders(base, config).then(({ providers }) =>
+    readings ??= readCodexProviders(base, config, onReading).then(({ providers }) =>
       new Map(providers.map(provider => [provider.instanceId, provider])));
     const byId = await readings;
     const providers = config.providers.map(provider => {
@@ -275,12 +275,22 @@ async function run(action, selectedId, accountId, options, base) {
   const scopes = [];
   if (action === 'switch' || action === 'switch-global' || action === 'tick') scopes.push('orchestration:operate');
   if (action === 'switch-global' || (action === 'tick' && options.autopilot === true)) scopes.push('settings:write');
+  const refreshing = action === 'status' || action === 'refresh';
+  const onReading = refreshing && options.progress === true ? (provider, settings) => {
+    if (!provider.usageLimits?.windows?.length) return;
+    const { accounts } = projectDashboard({ providers: [provider], settings }, { threads: [] }, '');
+    console.log(JSON.stringify({ quotaReading: accounts[0], activeAccountId: settings.defaultModelSelection?.instanceId ?? '' }));
+  } : undefined;
   try {
-    return await withT3(base, scopes, (call, shell) =>
-      syncDashboard(action, selectedId, accountId, withCodexQuotas(base, call), shell, options));
+    return await withT3(base, scopes, async (call, shell) => {
+      let standalone = false;
+      const dashboard = await syncDashboard(action, selectedId, accountId, withCodexQuotas(base, call, onReading),
+        refreshing ? full => shell(full).catch(() => { standalone = true; return { threads: [] }; }) : shell, options);
+      return standalone ? { ...dashboard, standalone: true } : dashboard;
+    });
   } catch (error) {
-    if (!['status', 'refresh'].includes(action)) throw error;
-    const dashboard = projectDashboard(await readCodexProviders(base), { threads: [] }, '');
+    if (!refreshing) throw error;
+    const dashboard = projectDashboard(await readCodexProviders(base, undefined, onReading), { threads: [] }, '');
     const warning = dashboard.accounts.every(account => account.status === 'unavailable')
       ? dashboard.accounts[0]?.quotaHint || 'Codex CLI reported no accounts.' : '';
     return { ...dashboard, standalone: true, warning, pending: options.pending ?? null };

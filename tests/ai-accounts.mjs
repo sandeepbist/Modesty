@@ -234,6 +234,7 @@ const { createInterface } = require('node:readline');
 const { mkdirSync, writeFileSync } = require('node:fs');
 const { basename, join } = require('node:path');
 const send = frame => console.log(JSON.stringify(frame));
+let queuedAccount;
 createInterface({ input: process.stdin }).on('line', line => {
   const { id, method } = JSON.parse(line);
   if (method === 'initialize') send({ id, result: {} });
@@ -248,13 +249,16 @@ createInterface({ input: process.stdin }).on('line', line => {
   if (method === 'account/read') {
     if (process.env.CODEX_ACCESS_TOKEN) process.exit(2);
     const email = home.startsWith('quota-') ? home + '@example.test' : 'new@example.test';
-    send({ id, result: { account: { type: 'chatgpt', email, planType: 'plus' } } });
+    const reply = { id, result: { account: { type: 'chatgpt', email, planType: 'plus' } } };
+    if (home === 'quota-main') queuedAccount = reply;
+    else send(reply);
   }
   if (method === 'account/rateLimits/read') {
     send({ id, result: { accountId: 'new-workspace', rateLimits: {
       primary: { usedPercent: home === 'quota-main' ? 12 : 34, windowDurationMins: 300, resetsAt: 2000000000 },
       secondary: { usedPercent: 56, windowDurationMins: 10080, resetsAt: 2000040000 },
     }, rateLimitResetCredits: { availableCount: 1, credits: [{ status: 'available', expiresAt: 2000001000 }] } } });
+    if (queuedAccount) send(queuedAccount);
   }
 });
 `, { mode: 0o700 });
@@ -309,12 +313,12 @@ createInterface({ input: process.stdin }).on('line', line => {
     denied: { ...preset('quota-denied'), usageAccess: 'denied' },
     disabled: { ...preset('quota-disabled'), enabled: false }
   } }));
-  const disconnected = action => JSON.parse(execFileSync(process.execPath, [linked, action], {
+  const disconnected = (action, options = {}) => execFileSync(process.execPath, [linked, action, '', '', JSON.stringify(options)], {
     env: { ...process.env, T3CODE_HOME: temporary, CODEX_ACCESS_TOKEN: 'ignored-fixture-token' },
     encoding: 'utf8', timeout: 15000,
-  }));
+  });
   for (const action of ['status', 'refresh']) {
-    const result = disconnected(action);
+    const result = JSON.parse(disconnected(action));
     assert.equal(result.standalone, true);
     assert.equal(result.activeAccountId, 'backup');
     assert.deepEqual(result.threads, []);
@@ -327,7 +331,12 @@ createInterface({ input: process.stdin }).on('line', line => {
     assert.equal(result.accounts[0].resetCredits, 1);
     assert.equal(result.accounts[0].resetCreditExpiresAt, 2000001000);
   }
-  assert.match(disconnected('switch-global').error, /Open T3 Code/);
+  assert.match(JSON.parse(disconnected('switch-global')).error, /Open T3 Code/);
+  const progress = disconnected('refresh', { progress: true }).trim().split('\n').map(line => JSON.parse(line));
+  const final = progress.pop();
+  assert.equal(final.standalone, true);
+  assert.deepEqual(progress.map(frame => frame.quotaReading.id).sort(), ['backup', 'codex']);
+  assert(progress.every(frame => frame.quotaReading.windows.length === 2));
   const localBin = join(temporary, '.local', 'bin');
   mkdirSync(localBin, { recursive: true });
   symlinkSync(codex, join(localBin, 'codex'));

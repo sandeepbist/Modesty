@@ -9,7 +9,7 @@ function homePath(path) {
   return typeof path === 'string' ? path.trim().replace(/^~(?=\/|$)/, homedir()) : '';
 }
 
-export async function readCodexProviders(base, live) {
+export async function readCodexProviders(base, live, onReading) {
   let settings = live?.settings ?? {};
   let standaloneHome;
   if (!live) {
@@ -24,7 +24,7 @@ export async function readCodexProviders(base, live) {
   const entries = live ? codexProviders(live) : Object.entries(presets)
     .filter(([, preset]) => preset?.driver === 'codex' && preset.enabled !== false)
     .map(([instanceId, preset]) => ({ instanceId, driver: 'codex', displayName: preset.displayName }));
-  const providers = await Promise.all(entries.map(async provider => {
+  async function probe(provider) {
     const preset = presets[provider.instanceId];
     if (preset?.usageAccess === 'denied' || provider.usageLimits?.needsUsageAccess) {
       return { ...provider, usageLimits: { needsUsageAccess: true } };
@@ -39,8 +39,11 @@ export async function readCodexProviders(base, live) {
     const unavailable = { ...provider, usageLimits: null };
     try {
       const binary = await codexBinary(config);
-      return await withCodex(binary, directory, !!shadow, AbortSignal.timeout(10000), async request => {
-        const { result } = await request('account/read', { refreshToken: false });
+      return await withCodex(binary, directory, !!shadow, AbortSignal.timeout(10000), async ({ requestAll }) => {
+        const [{ result }, { result: quota }] = await requestAll([
+          ['account/read', { refreshToken: false }],
+          ['account/rateLimits/read', {}],
+        ]);
         if (!result || !Object.hasOwn(result, 'account')) throw new Error('Could not read Codex login.');
         const account = result.account;
         if (account?.type !== 'chatgpt') {
@@ -54,7 +57,6 @@ export async function readCodexProviders(base, live) {
         const plan = account.planType;
         const auth = provider.auth ?? { ...account, status: 'authenticated', label: plan && plan !== 'unknown'
           ? ({ team: 'Business', edu: 'Edu' })[plan] || plan[0].toUpperCase() + plan.slice(1).replaceAll('_', ' ') : '' };
-        const { result: quota } = await request('account/rateLimits/read', {});
         if (!quota) return { ...unavailable, auth, quotaHint: 'Codex could not refresh this account’s quota.' };
         if (auth.workspaceId && quota.accountId && auth.workspaceId !== quota.accountId) {
           return { ...unavailable, quotaHint: 'The Codex workspace differs from this T3 Code account.' };
@@ -77,6 +79,11 @@ export async function readCodexProviders(base, live) {
       return { ...unavailable, quotaHint: error.code === 'ENOENT'
         ? 'Install Codex CLI to read quotas.' : 'Codex could not read this account.' };
     }
+  }
+  const providers = await Promise.all(entries.map(async provider => {
+    const reading = await probe(provider);
+    onReading?.(reading, settings);
+    return reading;
   }));
   return { providers, settings };
 }
@@ -120,16 +127,28 @@ export async function withCodex(binary, directory, fileAuth, signal, work) {
     }
   }
   let id = 0;
-  function request(method, params) {
-    const requestId = ++id;
-    send(method, params, requestId);
-    return receive(frame => frame.id === requestId);
+  async function requestAll(requests) {
+    const pending = new Map(requests.map(([method, params], index) => {
+      const requestId = ++id;
+      send(method, params, requestId);
+      return [requestId, index];
+    }));
+    const replies = [];
+    while (pending.size) {
+      const frame = await receive(reply => pending.has(reply.id));
+      replies[pending.get(frame.id)] = frame;
+      pending.delete(frame.id);
+    }
+    return replies;
+  }
+  async function request(method, params) {
+    return (await requestAll([[method, params]]))[0];
   }
   try {
     const { error } = await request('initialize', { clientInfo: { name: 'modesty', title: 'Modesty', version: '1.0.0' } });
     if (error) throw new Error('Could not initialize Codex CLI.');
     send('initialized');
-    return await work(request, receive);
+    return await work({ request, receive, requestAll });
   } finally {
     lines.close();
     child.kill();

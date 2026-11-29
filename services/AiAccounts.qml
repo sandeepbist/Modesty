@@ -16,6 +16,7 @@ Singleton {
     property bool automationEdited: false
     property var pending: null
     property var snapshot: ({threads: [], accounts: []})
+    property double quotaCheckedAt: 0
     property string operation: ""
     property bool connected: false
     readonly property bool busy: operation !== ""
@@ -45,7 +46,13 @@ Singleton {
     })
     readonly property string helper: decodeURIComponent(Qt.resolvedUrl("../scripts/ai-accounts.mjs").toString().replace("file://", ""))
 
-    onOpenedChanged: if (opened) request("status")
+    onOpenedChanged: {
+        if (!opened) return;
+        const now = Date.now();
+        if (!connected || now - quotaCheckedAt >= 15000 || snapshot.accounts.some(account =>
+            account.status === "unavailable" || account.windows.some(window =>
+                window.resetsAt !== null && window.resetsAt * 1000 <= now))) request("status");
+    }
     function selectThread(id: string): void {
         if (opened && (!busy || refreshing) && threads.some(thread => thread.id === id)) {
             threadId = id;
@@ -94,7 +101,7 @@ Singleton {
         error = "";
         operation = action;
         reader.command = ["node", helper, action, threadId, account,
-            JSON.stringify({autopilot: autopilotEnabled, threshold, pending})];
+            JSON.stringify({autopilot: autopilotEnabled, threshold, pending, progress: true})];
         deadline.restart();
         reader.running = true;
     }
@@ -107,6 +114,19 @@ Singleton {
         let data;
         try { data = JSON.parse(line); }
         catch (exception) { finish(""); return; }
+        if (data.quotaReading) {
+            if (refreshing && !Session.isLocked()) {
+                const account = data.quotaReading;
+                const accounts = snapshot.accounts.slice();
+                const index = accounts.findIndex(previous => previous.id === account.id);
+                if (index === -1) {
+                    if (account.email && accounts.some(previous => previous.email?.toLowerCase() === account.email.toLowerCase())) return;
+                    accounts.push(account);
+                } else accounts[index] = account;
+                snapshot = Object.assign({}, snapshot, {accounts, activeAccountId: data.activeAccountId});
+            }
+            return;
+        }
         if (data.signInUrl) {
             if (!addingAccount) return;
             if (Session.isLocked() || !Qt.openUrlExternally(data.signInUrl)) {
@@ -120,6 +140,7 @@ Singleton {
         deadline.stop();
         const background = operation === "tick";
         const wasAdding = addingAccount;
+        const wasRefreshing = refreshing;
         operation = "";
         let data;
         try { data = JSON.parse(text); }
@@ -131,6 +152,7 @@ Singleton {
         connected = received && data.standalone !== true;
         if (received) {
             snapshot = data;
+            if (wasRefreshing) quotaCheckedAt = data.error || data.warning ? 0 : Date.now();
             if (!data.threads.some(thread => thread.id === threadId)) threadId = data.threadId || "";
         } else {
             snapshot = Object.assign({}, snapshot, {accounts: snapshot.accounts.map(account => Object.assign({}, account, {
@@ -209,6 +231,7 @@ Singleton {
             if (root.opened) IslandState.closeMenu();
             if (root.operation === "status" || root.operation === "refresh" || root.addingAccount) root.stopRequest();
             root.snapshot = {threads: [], accounts: []};
+            root.quotaCheckedAt = 0;
             root.threadId = "";
             root.connected = false;
             root.error = "";
