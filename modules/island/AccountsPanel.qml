@@ -214,17 +214,6 @@ FocusScope {
                 Layout.fillWidth: true
                 spacing: 3
                 visible: !panel.choosingThread
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.leftMargin: 8
-                    Layout.rightMargin: 8
-                    spacing: 10
-                    visible: !panel.compact && panel.accounts.length > 0
-                    Item { Layout.fillWidth: true }
-                    PanelText { Layout.preferredWidth: panel.quotaColumnWidth; text: "5-hour"; color: Theme.subtext; font.pixelSize: Tokens.captionSize; font.weight: Font.Medium }
-                    PanelText { Layout.preferredWidth: panel.quotaColumnWidth; text: "Weekly"; color: Theme.subtext; font.pixelSize: Tokens.captionSize; font.weight: Font.Medium }
-                    Item { Layout.preferredWidth: 32 }
-                }
                 Repeater {
                     model: accountRows
                     AccountCard {
@@ -252,56 +241,38 @@ FocusScope {
                     anchors.fill: parent
                     spacing: 0
                     RowLayout {
-                        id: footer
-                        readonly property bool tight: panel.width < 310
                         Layout.fillWidth: true
                         Layout.minimumHeight: 42
-                        Layout.leftMargin: tight ? 4 : 12
+                        Layout.leftMargin: 4
                         Layout.rightMargin: 4
-                        spacing: tight ? 2 : 4
-                        ActionButton {
+                        spacing: 4
+                        IconButton {
                             objectName: "accounts-setup"
-                            Layout.preferredWidth: footer.tight ? Math.max(72, contentItem.implicitWidth + 12) : implicitWidth
-                            implicitHeight: 29
-                            padding: footer.tight ? 6 : 10
-                            text: panel.controller.addingAccount ? "Cancel sign-in" : "Add account"
+                            icon: panel.controller.addingAccount ? "close" : "person_add"
+                            label: panel.controller.addingAccount ? "Cancel sign-in" : "Add account"
+                            color: Theme.subtext
                             enabled: !panel.controller.standalone && (!panel.controller.busy || panel.controller.addingAccount)
                             Accessible.description: panel.controller.standalone ? "Open T3 Code to add an account."
                                 : panel.controller.addingAccount ? "" : "Opens ChatGPT sign-in in your browser"
+                            Accessible.onPressAction: if (enabled) clicked()
                             onClicked: panel.controller.setup()
                         }
                         Item { Layout.fillWidth: true }
-                        PanelText {
-                            visible: panel.width >= 235
-                            text: footer.tight ? "Auto" : "Autopilot"
-                            font.weight: Font.Medium
-                            font.pixelSize: Tokens.textSize(12)
-                        }
-                        Toggle {
-                            id: autopilot
+                        IconButton {
                             objectName: "accounts-autopilot"
-                            text: "Autopilot"
-                            checked: panel.controller.autopilotEnabled
-                            onToggled: panel.controller.setAutopilot(checked)
-                            HoverHandler {
-                                enabled: footer.tight
-                                onHoveredChanged: {
-                                    if (hovered) Hints.show(autopilot, autopilot.text);
-                                    else Hints.hide(autopilot);
-                                }
-                            }
-                        }
-                        Rectangle {
-                            visible: !footer.tight
-                            Layout.leftMargin: 8
-                            Layout.rightMargin: 4
-                            width: 1; height: 18
-                            color: Theme.withAlpha(Theme.text, Tokens.borderAlpha)
+                            icon: "bolt"
+                            label: "Autopilot"
+                            color: panel.controller.autopilotEnabled ? Theme.accent : Theme.subtext
+                            background: panel.controller.autopilotEnabled ? Theme.accentLow : "transparent"
+                            Accessible.role: Accessible.CheckBox
+                            Accessible.checkable: true
+                            Accessible.checked: panel.controller.autopilotEnabled
+                            Accessible.onToggleAction: if (enabled) clicked()
+                            onClicked: panel.controller.setAutopilot(!panel.controller.autopilotEnabled)
                         }
                         IconButton {
                             id: refreshButton
                             objectName: "accounts-refresh"
-                            size: footer.tight ? 14 : 16
                             readonly property bool spinning: panel.controller.refreshing && panel.controller.opened && !Tokens.reducedMotion
                             icon: spinning ? "" : "refresh"
                             color: Theme.subtext
@@ -319,7 +290,6 @@ FocusScope {
                         }
                         IconButton {
                             objectName: "accounts-thread-view"
-                            size: footer.tight ? 14 : 16
                             icon: panel.threadView ? "groups" : "forum"
                             label: panel.threadView ? "All accounts" : "Switch one thread"
                             color: Theme.subtext

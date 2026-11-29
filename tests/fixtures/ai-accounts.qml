@@ -137,6 +137,8 @@ ShellRoot {
                 const session = findChild(panel, "account-5h-" + id);
                 const weekly = findChild(panel, "account-weekly-" + id);
                 verify(session.visible && weekly.visible, "Both meters render on every collapsed row");
+                compare(session.Accessible.name, "5-hour quota");
+                compare(weekly.Accessible.name, "Weekly quota");
             }
             compare(findChild(panel, "account-5h-a1").valueText, "58%");
             compare(findChild(panel, "account-weekly-a1").valueText, "73%");
@@ -254,10 +256,13 @@ ShellRoot {
             const autopilot = findChild(panel, "accounts-autopilot");
             const slider = findChild(panel, "accounts-threshold");
             compare(fixture.autopilotCalls, 0, "Autopilot only starts by user action");
+            compare(autopilot.label, "Autopilot");
+            verify(!autopilot.Accessible.checked);
             verify(!slider.visible, "Disabled Autopilot keeps the threshold row collapsed");
             autopilot.forceActiveFocus();
             keyClick(Qt.Key_Space);
             compare(fixture.autopilotCalls, 1);
+            verify(autopilot.Accessible.checked);
             tryVerify(() => slider.visible, 1000, "Autopilot reveals its threshold");
             slider.forceActiveFocus();
             keyClick(Qt.Key_Left);
@@ -270,11 +275,13 @@ ShellRoot {
             findChild(panel, "accounts-refresh").clicked();
             const add = findChild(panel, "accounts-setup");
             wait(160);
-            compare(add.text, "Add account");
+            compare(add.label, "Add account");
+            compare(add.icon, "person_add");
             mouseClick(add);
             compare(fixture.refreshCalls, 1, "Refresh invokes controller");
             compare(fixture.setupCalls, 1, "Add account is available in one click");
-            compare(add.text, "Cancel sign-in");
+            compare(add.label, "Cancel sign-in");
+            compare(add.icon, "close");
             mouseClick(add);
             compare(fixture.setupCalls, 2, "Sign-in can be cancelled from the same button");
             fixture.standalone = true;
