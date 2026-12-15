@@ -29,9 +29,10 @@ Item {
     property bool initialized: false
     property bool historyOpen: false
     property bool pickerOpen: false
-    property real pickerAmount: pickerOpen ? 1 : 0
+    readonly property real pickerAmount: pickerMotion.progress
     property url lastFolder: ""
-    Behavior on pickerAmount {NumberAnimation {duration:Tokens.reducedMotion?0:Tokens.animMedium;easing.type:Easing.InOutCubic}}
+    FrameSpring {id:pickerMotion;owner:root;targetValue:root.pickerOpen?1:0;minimumValue:0;positionTolerance:.001;dampingRatio:Tokens.panelSpringDamping}
+    FrameSpring {id:historyMotion;owner:root;targetValue:root.historyOpen?1:0;minimumValue:0;positionTolerance:.001;dampingRatio:Tokens.panelSpringDamping}
     function openAttachments():void {if(!Luma.busy&&Luma.attachments.length<3){historyOpen=false;pickerOpen=true;}}
     function closeAttachments():void {pickerOpen=false;focusInput();}
     property string deleteArmed: ""
@@ -135,7 +136,9 @@ Item {
     NumberAnimation {id:manualScroll;target:transcript;property:"contentY";duration:Tokens.animFast;easing.type:Easing.OutCubic}
     Flickable {
         id:transcript;x:0;y:0;width:parent.width;height:Math.max(0,parent.height-tools.height-16)
-        visible:!root.historyOpen&&opacity>.001;opacity:1-root.pickerAmount;enabled:!root.pickerOpen
+        opacity:(1-historyMotion.progress)*(1-root.pickerAmount)
+        visible:opacity>.001;enabled:!root.historyOpen&&!root.pickerOpen
+        transform:Translate {x:-12*historyMotion.value}
         contentWidth:width;contentHeight:flow.height;clip:true;boundsBehavior:Flickable.StopAtBounds
         onHeightChanged:if(root.following)Qt.callLater(root.followTarget)
         flickableDirection:Flickable.VerticalFlick
@@ -316,7 +319,9 @@ Item {
     ListView {
         id:history
         x:0;y:0;width:parent.width;height:Math.max(0,parent.height-tools.height-16)
-        visible:root.historyOpen&&!root.pickerOpen;clip:true;spacing:6
+        opacity:historyMotion.progress*(1-root.pickerAmount)
+        visible:opacity>.001;enabled:root.historyOpen&&!root.pickerOpen;clip:true;spacing:6
+        transform:Translate {x:16*(1-historyMotion.value)}
         model:conversationRows
         currentIndex:0
         highlightMoveDuration:Tokens.animFast
@@ -345,15 +350,15 @@ Item {
         implicitWidth:Math.max(60,label.implicitWidth+24);implicitHeight:29
         hoverEnabled:true;focusPolicy:Qt.NoFocus
         Accessible.name:text
-        opacity:enabled?1:.4;scale:pressed?.97:1
-        Behavior on scale {NumberAnimation {duration:Tokens.animFast;easing.type:Easing.OutCubic}}
+        opacity:enabled?1:.4;scale:pressMotion.value
+        FrameSpring {id:pressMotion;owner:button;pressFeedback:true;targetValue:button.pressed?.965:1}
         background:Rectangle {radius:8;color:Theme.withAlpha(button.accented?Theme.accent:Theme.text,button.pressed?.08:button.hovered?.04:0);border.width:1;border.color:Theme.withAlpha(button.accented?Theme.accent:Theme.text,button.accented?.4:.1);Behavior on color {ColorAnimation {duration:Tokens.animFast}}}
         contentItem:PanelText {id:label;text:button.text;color:button.accented?Theme.accent:Theme.subtext;font.pixelSize:11;font.weight:Font.Medium;horizontalAlignment:Text.AlignHCenter;verticalAlignment:Text.AlignVCenter}
     }
     Loader {
         id:fileBrowser;anchors.fill:parent;active:root.pickerOpen||root.pickerAmount>.001
         visible:opacity>.001;opacity:root.pickerAmount;enabled:root.pickerOpen
-        transform:Translate {y:6*(1-root.pickerAmount)}
+        transform:Translate {y:14*(1-pickerMotion.value)}
         source:"LumaFilePicker.qml"
         onLoaded:{if(root.lastFolder.toString())item.folder=root.lastFolder;Qt.callLater(()=>{if(root.pickerOpen)item.focusFilter();});}
     }

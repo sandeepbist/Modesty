@@ -13,8 +13,11 @@ BACKEND = '''if len(sys.argv)>2 and sys.argv[1].endswith('/luma-capture.py'):
     command=sys.argv[2]
     with path.with_suffix('.calls').open('a') as audit: audit.write(command+'\\n')
     if command=='fixture-fail': state['fail']=True
-    elif command=='fixture-unsupported': state.update(enabled=True,loaded=False,supported=False,fail=False)
+    elif command=='fixture-unsupported':
+        state.update(enabled=True,loaded=False,supported=False,fail=False,
+                     currentBuild='aaaabbbbccccdddd',supportedBuilds=['1111222233334444','5555666677778888'])
     elif command=='fixture-unloaded': state.update(enabled=True,loaded=False,supported=True)
+    elif command=='fixture-restored': state.update(enabled=True,loaded=True,supported=True)
     elif command=='fixture-malformed': state['malformed']=True
     elif command in ('enable','disable'):
         time.sleep(.2)
@@ -57,7 +60,27 @@ ShellRoot {
         input.tryVerify(()=>!root.pendingTarget,3000,"Toggle reveal did not finish");input.wait(50);
         check(toggle.checked&&toggle.enabled,"Saved active state not shown");
         check(Catalog.search("Discord").some(r=>r.key==="private-capture"),"Privacy setting is not searchable");
-        input.mouseClick(toggle);check(LumaCapture.busy&&!toggle.enabled&&toggle.checked,"Pending toggle state "+JSON.stringify({busy:LumaCapture.busy,enabled:toggle.enabled,checked:toggle.checked}));
+        const typing=child("custom-private-typing");
+        check(typing.checked&&Catalog.search("Private typing").some(r=>r.key==="private-typing"),"Private typing default or search target missing");
+        root.navigate("search","capture","private-typing");
+        input.tryVerify(()=>!root.pendingTarget,3000,"Typing toggle reveal did not finish");
+        typing.forceActiveFocus();input.keyClick(Qt.Key_Space);
+        check(!typing.checked&&!Preferences.lumaPrivateTyping&&toggle.checked,"Private typing changed Screen Hide");
+        CanvasState.show();
+        check(CanvasState.opened&&CanvasState.protectedSession&&!CanvasState.privateSession&&CanvasState.presentationAllowed,
+              "Screen Hide could not use normal focus without a private input protocol");
+        fixture("fixture-unloaded");refresh();
+        check(!CanvasState.opened&&!CanvasState.presentationAllowed,"A canvas panel stayed visible after protection loss");
+        fixture("fixture-restored");refresh();
+        check(!CanvasState.opened&&LumaCapture.captureReady,"Protection recovery reopened Luma");
+        typing.forceActiveFocus();input.keyClick(Qt.Key_Space);
+        check(typing.checked&&Preferences.lumaPrivateTyping,"Private typing did not toggle back on");
+        CanvasState.show();
+        check(!CanvasState.opened,"Private typing opened with a missing input protocol");
+        root.navigate("search","capture","private-capture");
+        input.tryVerify(()=>!root.pendingTarget,3000,"Screen Hide toggle reveal did not finish");
+        input.wait(50);toggle.forceActiveFocus();input.keyClick(Qt.Key_Space);
+        check(LumaCapture.busy&&!toggle.enabled&&toggle.checked,"Pending toggle state "+JSON.stringify({busy:LumaCapture.busy,enabled:toggle.enabled,checked:toggle.checked}));
         LumaCapture.setEnabled(false);settle();check(!toggle.checked,"Disable did not update toggle");
         toggle.forceActiveFocus();input.keyClick(Qt.Key_Space);check(LumaCapture.busy,"Space did not enable");
         LumaCapture.setEnabled(false);settle();check(toggle.checked,"Enable did not update toggle");
@@ -67,6 +90,8 @@ ShellRoot {
         fixture("fixture-unsupported");refresh();
         check(toggle.checked&&toggle.enabled&&!child("custom-private-capture-status").text.startsWith("Active"),"Unsupported saved-on state is misleading or cannot disable");
         input.mouseClick(toggle);settle();check(!toggle.checked&&!toggle.enabled,"Unsupported off state permits enable");
+        const unsupported=child("custom-private-capture-status").text;
+        check(unsupported.includes("Hyprland build aaaabbbbcccc")&&unsupported.includes("111122223333, 555566667777"),"Build mismatch details missing");
         fixture("fixture-unloaded");refresh();
         check(toggle.checked&&child("custom-private-capture-status").text.includes("inactive"),"Saved state was mistaken for active protection");
         input.mouseClick(toggle);root.navigate("clock");
@@ -91,7 +116,8 @@ ShellRoot {
     Timer {interval:200;running:true;onTriggered:{try {
         LumaCapture.refresh();LumaCapture.setEnabled(true);input.wait(100);
         const toggle=input.findChild(editor,"custom-private-capture");
-        if(toggle.enabled||LumaCapture.busy||!LumaCapture.status.includes("preview"))throw new Error("Preview enabled side effects");
+        const typing=input.findChild(editor,"custom-private-typing");
+        if(toggle.enabled||typing.enabled||LumaCapture.busy||!LumaCapture.status.includes("preview"))throw new Error("Preview enabled side effects");
         console.log("CAPTURE PREVIEW PASS");Qt.quit();
     }catch(error){console.error(error);Qt.exit(1);}}}
 }'''

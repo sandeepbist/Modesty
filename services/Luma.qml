@@ -317,7 +317,7 @@ Singleton {
             root.pendingTask=data.pendingTask||null;root.taskExpires=root.pendingTask?Date.now()+120000:0;
             root.autoLocal=(data.localTask===true||Preferences.lumaAccess==="full")&&root.proposals.length>0&&root.proposals.length<=4&&root.proposals.every(p=>p.review!==true&&!["system_step","note_delete","sleep","system","display","update","wifi_forget","bluetooth_forget"].includes(p.name));
             root.phase=root.proposals.length?"review":"ready";root.status="";root.save();root.answered();
-            if(!CanvasState.opened&&!Session.isLocked())Context.show("luma","Luma ready","luma",0);
+            if(!CanvasState.opened&&!Session.isLocked())Context.showLuma(true);
         } else if(data.event==="error"){streamFlush.stop();root.flushStream();root.streamedText="";root.received=true;root.recordFailure(data.text||"Could not complete request");root.retryAt=data.retryAt||0;root.status="";root.save();}
     }
     Process {
@@ -338,7 +338,7 @@ Singleton {
     Timer {id:streamFlush;interval:70;onTriggered:root.flushStream()}
     onRetryAtChanged:retryNow=Date.now()
     Timer {interval:1000;repeat:true;running:root.retryAt>root.retryNow/1000;onTriggered:root.retryNow=Date.now()}
-    Timer {interval:8000;repeat:true;running:root.busy&&!CanvasState.opened&&!Session.isLocked()&&!IslandState.menuOpen&&!IslandState.settingsOpen;onTriggered:Context.show("luma","Luma","luma",0)}
+    Timer {interval:8000;repeat:true;running:root.busy&&!CanvasState.opened&&!Session.isLocked()&&!IslandState.menuOpen&&!IslandState.settingsOpen;onTriggered:Context.showLuma(false)}
     Timer {id:saveDelay;interval:80;onTriggered:{if(saver.running){restart();return;}saver.command=["python3",root.backend,root.clearing?"clear":"save"];saver.payload=root.pendingSave;root.pendingSave="";root.clearing=false;saver.running=true;}}
     Process {id:saver;property string payload:"";stdinEnabled:true;onExited:code=>{if(code!==0)root.error="Could not save conversation on this PC.";}onStarted:if(command[2]==="save"){write(payload+"\n");payload="";}}
     Process {id:memoryWriter;onExited:code=>{if(code!==0)root.memoryError="Could not save personal notes on this PC.";}command:["python3",root.backend,"memory"];stdinEnabled:true;onStarted:{write(JSON.stringify(root.pendingMemory)+"\n");root.pendingMemory="";}}

@@ -111,7 +111,7 @@ QtObject {
 }''')
     (workspace / 'theme/Tokens.qml').write_text('''pragma Singleton
 import QtQuick
-QtObject {property int animFast:0;property int animMedium:0;property int captionSize:11
+QtObject {property int animFast:0;property int animMedium:0;property int animSlow:0;property int captionSize:11
 property string iconFont:"Material Symbols Rounded";property string font:"sans-serif"
 property string clockFont:font
 property int textRenderType:Text.QtRendering;property bool reducedMotion:true}''')

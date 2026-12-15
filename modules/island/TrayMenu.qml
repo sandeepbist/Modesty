@@ -10,13 +10,14 @@ Rectangle {
     id:root
     width:280
     property real maximumHeight:540
-    height:Math.min(maximumHeight,Math.max(78,activeHeight))
+    height:Math.min(maximumHeight,Math.max(78,resizeMotion.value))
+    FrameSpring {id:resizeMotion;owner:root;targetValue:root.activeHeight;dampingRatio:Tokens.panelSpringDamping}
     property real activeHeight:78
     radius:18;color:Theme.surfaceSolid;antialiasing:true;border.width:1;border.color:Theme.withAlpha(Theme.text,.09)
     property bool inFooter:false
     opacity:Tray.open&&Tray.inFooter===inFooter?1:0;visible:opacity>0;enabled:Tray.open&&Tray.inFooter===inFooter;z:60
     Behavior on opacity {NumberAnimation {duration:Tokens.animFast;easing.type:Easing.OutCubic}}
-    Behavior on height {NumberAnimation {duration:Tokens.animMedium;easing.type:Easing.OutCubic}}
+    transform:Translate {y:(root.inFooter?8:-8)*(1-root.opacity)}
     HoverHandler {onHoveredChanged:hovered?Tray.enter("menu"):Tray.exit("menu")}
     Keys.onEscapePressed:Tray.close()
     Repeater {

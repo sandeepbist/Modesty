@@ -16,7 +16,7 @@ Item {
 
     readonly property real clockTravel: arrival * (1 - departure)
     readonly property real capsuleTravel: Tokens.smoothStep(clockTravel * 3)
-    readonly property real compactMix: Tokens.smoothStep(1 - clockTravel / .045)
+    readonly property real compactMix: Tokens.smoothStep(1 - clockTravel / .035)
     readonly property real compactHeight: Preferences.barHeight * Preferences.uiScale
     readonly property real compactWidth: Math.max(Preferences.collapsedWidth + (Preferences.showSeconds ? 20 : 0),
         compactMetrics.advanceWidth + 40) * Preferences.uiScale
@@ -74,7 +74,7 @@ Item {
     ClippingRectangle {
         id: pill
         objectName: "modernLockCapsule"
-        x: (parent.width - width) / 2 + (compactPlane.x + compactPlane.width/2 - parent.width/2) * root.compactMix
+        x: (parent.width - width) / 2
         y: Math.min(root.compactCenter, root.clockCenter) + (root.lockedCenter - root.compactCenter) * root.capsuleTravel - height / 2
         width: Math.min(root.capsuleLimit, root.compactWidth + (root.typingWidth - root.compactWidth) * root.capsuleTravel)
         height: root.compactHeight + (Preferences.barHeight - root.compactHeight) * root.capsuleTravel
@@ -90,8 +90,8 @@ Item {
             id: typingMotion
             owner: pill
             targetValue: password.responseVisible ? 286 : root.restingCapsuleWidth + root.dotCount * dots.pitch
-            frequency: 5.4
-            dampingRatio: .82
+            frequency: Tokens.gentle ? 5.8 : 6.3
+            dampingRatio: Tokens.gentle ? .8 : .72
             positionTolerance: .08
         }
 
@@ -114,8 +114,9 @@ Item {
 
         Item {
             anchors.fill: parent
-            opacity: root.capsuleTravel * (1 - root.departure)
-            visible: opacity > 0
+            readonly property real clearance: root.clockCenter - (pill.y + pill.height / 2) - clock.height * clock.scale * .36
+            opacity: root.capsuleTravel * Tokens.smoothStep((clearance - 8) / 12)
+            visible: !root.departing && opacity > 0
 
             Icon {
                 objectName: "modernLockStatusIcon"
@@ -168,8 +169,8 @@ Item {
         color: layer.enabled ? "white" : Theme.withAlpha(foregroundTone, .91)
         opacity: 1 - root.compactMix
         visible: opacity > 0
-        scale: compactScale + (1 - compactScale) * root.clockTravel * (1 - root.compactMix)
-        readonly property real compactScale: Tokens.pillTextSize * Preferences.uiScale / font.pixelSize
+        scale: compactScale + (1 - compactScale) * Math.max(0, root.clockTravel)
+        readonly property real compactScale: compactMetrics.advanceWidth * Preferences.uiScale / Math.max(1, implicitWidth)
         readonly property real horizontalSqueeze: 1 - .16 * root.clockTravel
         readonly property real glassReveal: Tokens.smoothStep(root.clockTravel / .25)
         readonly property color foregroundTone: Qt.tint(Theme.text, Theme.withAlpha(Theme.wallpaperText, glassReveal))
@@ -177,7 +178,7 @@ Item {
             origin.x: clock.width / 2
             xScale: clock.horizontalSqueeze
         }
-        layer.enabled: visible && Preferences.lockFrost > 0 && root.wallpaper.status === Image.Ready && GraphicsInfo.api !== GraphicsInfo.Software
+        layer.enabled: Preferences.lockFrost > 0 && root.wallpaper.status === Image.Ready && GraphicsInfo.api !== GraphicsInfo.Software
         layer.smooth: true
         layer.effect: ShaderEffect {
             property var source
@@ -211,8 +212,11 @@ Item {
             height: parent.height
             opacity: root.compactMix
             visible: opacity > 0
+            // Match the two glyph runs throughout their overlap.
+            scale: visible && clock.compactScale > 0 ? clock.scale / clock.compactScale : 1
             text: Time.timeStr
-            slideDigits: true
+            // The compact face only appears during the handoff. Render it as one run.
+            slideDigits: false
             font.family: Tokens.clockFont
             font.pixelSize: Tokens.pillTextSize
             font.weight: Font.DemiBold
@@ -225,6 +229,7 @@ Item {
     TextMetrics { id: compactMetrics; text: compactClock.text; font: compactClock.font }
 
     PanelText {
+        id: prompt
         objectName: "modernLockPrompt"
         anchors.horizontalCenter: parent.horizontalCenter
         y: pill.y + pill.height + 10
@@ -237,6 +242,7 @@ Item {
         color: root.showError ? Theme.red : Theme.wallpaperText
         visible: opacity > 0
         opacity: text.length && !root.departing ? root.capsuleTravel : 0
-        Behavior on opacity { NumberAnimation { duration: Tokens.animFast } }
+        transform: Translate { y: -5 * (1 - prompt.opacity) }
+        Behavior on opacity { NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
     }
 }

@@ -73,8 +73,12 @@ Item {
             Accessible.name:root.setting.label
             Accessible.description:root.setting.description||""
             contentItem:PanelText {text:choice.displayText;font.pixelSize:Tokens.textSize(12);verticalAlignment:Text.AlignVCenter}
-            indicator:Icon {x:choice.width-width-10;y:(choice.height-height)/2;icon:choice.popup.visible?"expand_less":"expand_more";size:15;color:Theme.subtext}
-            background:Rectangle {radius:8;color:Theme.withAlpha(Theme.text,choice.pressed ? .1 : choice.hovered ? .07 : .035);border.width:1;border.color:choice.activeFocus?Theme.accent:Theme.withAlpha(Theme.text,.08)}
+            indicator:Icon {
+                x:choice.width-width-10;y:(choice.height-height)/2;icon:"expand_more";size:15;color:Theme.subtext
+                rotation:arrowMotion.value
+                FrameSpring {id:arrowMotion;owner:choice;targetValue:choice.popup.visible?180:0;frequency:5.8}
+            }
+            background:Rectangle {radius:8;color:Theme.withAlpha(Theme.text,choice.pressed ? .1 : choice.hovered ? .07 : .035);border.width:1;border.color:choice.activeFocus?Theme.accent:Theme.withAlpha(Theme.text,.08);Behavior on color {ColorAnimation {duration:Tokens.animFast}}}
             delegate:ItemDelegate {
                 id:option
                 objectName:"option-"+root.setting.key+"-"+index
@@ -95,6 +99,8 @@ Item {
             }
             popup:Popup {
                 objectName:"choice-popup-"+root.setting.key
+                enter:Transition {NumberAnimation {property:"opacity";from:0;to:1;duration:Tokens.animFast;easing.type:Easing.OutCubic}}
+                exit:Transition {NumberAnimation {property:"opacity";to:0;duration:Tokens.duration(90);easing.type:Easing.InQuad}}
                 y:choice.height+6;width:choice.width;padding:6;margins:8
                 implicitHeight:Math.min(264,choiceList.contentHeight+12,choice.Window.window?choice.Window.window.height-32:264)
                 background:Rectangle {radius:10;color:Theme.surfaceSolid;border.width:1;border.color:Theme.withAlpha(Theme.text,.14)}
@@ -129,8 +135,8 @@ Item {
                 x:slider.leftPadding+slider.visualPosition*(slider.availableWidth-width);y:(slider.height-height)/2
                 width:14;height:14;radius:7;color:Theme.accent;antialiasing:true
                 border.width:slider.activeFocus?2:0;border.color:Theme.text
-                scale:slider.pressed?1.14:slider.hovered?1.06:1
-                Behavior on scale {NumberAnimation {duration:Tokens.animFast;easing.type:Easing.OutCubic}}
+                scale:handleMotion.value
+                FrameSpring {id:handleMotion;owner:slider;pressFeedback:true;targetValue:slider.pressed?1.24:slider.hovered?1.1:1}
             }
         }
     }

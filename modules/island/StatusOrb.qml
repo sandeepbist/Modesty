@@ -24,7 +24,7 @@ Item {
     readonly property string batteryText:root.laptopKnown?"Laptop battery "+Math.round(SystemInfo.batteryPercent)+"%"+(SystemInfo.charging?", plugged in":""):"Laptop battery unavailable"
     readonly property string wifiText:!Wireless.available?"Wi-Fi unavailable":!SystemInfo.wifiEnabled?"Wi-Fi off":network?"Wi-Fi connected"+(Wireless.connectedName?" to "+Wireless.connectedName:"")+", "+Math.round(wifiStrength*100)+"% signal":"Wi-Fi disconnected"
     readonly property string statusText:(deviceShown?DeviceStatus.name+(batteryKnown?", "+Math.round(DeviceStatus.battery*100)+"% battery"+(DeviceStatus.low?", low battery":""):", battery unavailable")+" · ":"")+batteryText+" · "+wifiText
-    Behavior on level {NumberAnimation {duration:Tokens.reducedMotion?0:420;easing.type:Easing.OutCubic}}
+    Behavior on level {NumberAnimation {duration:Tokens.animMedium;easing.type:Easing.OutCubic}}
     Shape {
         opacity:1-root.dockProgress
         width:26;height:26

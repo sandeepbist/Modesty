@@ -18,6 +18,7 @@ FocusScope {
     onEditingChanged:Reminders.calendarEditing=editing
     property var edited:null
     property var pending:null
+    property int direction:1
     readonly property date viewDate:new Date(year,month,1,12)
     readonly property int yearBase:Math.floor(year/12)*12
     readonly property var entries:upcoming?Reminders.items.filter(r=>!r.done).sort((a,b)=>a.date.localeCompare(b.date)||a.time.localeCompare(b.time)):Reminders.forDate(selectedDate)
@@ -32,7 +33,8 @@ FocusScope {
         next.forEach((r,index)=>{let found=-1;for(let i=0;i<agendaModel.count;i++)if(agendaModel.get(i).entry.id===r.id){found=i;break;}if(found<0)agendaModel.insert(index,{entry:r});else{if(found!==index)agendaModel.move(found,index,1);agendaModel.setProperty(index,"entry",r);}});
     }
     onEntriesChanged:Qt.callLater(syncAgenda)
-    function consumeDraft():void {if(Reminders.drafting){root.select(Reminders.focusDate||Dates.key(Time.date));if(!root.editing)root.edit(null);Reminders.drafting=false;}}
+    function consumeDraft():void {if(visible&&Reminders.drafting){root.select(Reminders.focusDate||Dates.key(Time.date));if(!root.editing)root.edit(null);Reminders.drafting=false;}}
+    onVisibleChanged: if (visible) consumeDraft()
     Component.onCompleted:{syncAgenda();consumeDraft();}
     Connections {target:Reminders;function onDraftingChanged(){root.consumeDraft();}function onFocusDateChanged(){if(Reminders.focusDate)root.select(Reminders.focusDate);}}
     Keys.onPressed:event=>{
@@ -44,9 +46,13 @@ FocusScope {
     }
     SequentialAnimation {
         id:turn
-        NumberAnimation {target:calendarBody;property:"opacity";to:0;duration:Tokens.reducedMotion?0:80}
-        ScriptAction {script:{if(root.pending){root.year=root.pending.year;root.month=root.pending.month;root.mode=root.pending.mode;root.pending=null;}}}
-        NumberAnimation {target:calendarBody;property:"opacity";to:1;duration:Tokens.reducedMotion?0:140;easing.type:Easing.OutCubic}
+        NumberAnimation {target:calendarBody;property:"opacity";to:0;duration:Tokens.duration(80);easing.type:Easing.InQuad}
+        ScriptAction {script:{
+            if (!root.pending) return;
+            root.direction = Math.sign((root.pending.year-root.year)*12+root.pending.month-root.month);
+            root.year=root.pending.year;root.month=root.pending.month;root.mode=root.pending.mode;root.pending=null;
+        }}
+        NumberAnimation {target:calendarBody;property:"opacity";to:1;duration:Tokens.animFast;easing.type:Easing.OutCubic}
         onFinished:if(root.pending)restart()
     }
     ColumnLayout {
@@ -72,6 +78,7 @@ FocusScope {
         }
         Item {
             id:calendarBody;Layout.fillWidth:true;Layout.minimumHeight:root.compactHeight-34;Layout.preferredHeight:root.compactHeight-34;Layout.maximumHeight:root.compactHeight-34
+            transform:Translate {x:root.pending?0:root.direction*14*(1-calendarBody.opacity)}
             GridLayout {
                 anchors.fill:parent;columns:7;rowSpacing:2;columnSpacing:2;visible:root.mode==="days"
                 Repeater {model:["S","M","T","W","T","F","S"];PanelText {required property string modelData;Layout.fillWidth:true;Layout.preferredHeight:20;text:modelData;font.pixelSize:Tokens.textSize(11);font.weight:Font.Medium;color:Theme.subtext;horizontalAlignment:Text.AlignHCenter}}

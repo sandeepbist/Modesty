@@ -10,9 +10,11 @@ QtObject {
     property real value: targetValue
     property real velocity: 0
     property bool pressFeedback: false
-    property real frequency: pressFeedback ? 7 : 4.8
-    property real dampingRatio: Preferences.motion === "gentle" ? 1 : .75
-    property real positionTolerance: .25
+    property real frequency: pressFeedback ? 8 : 4.8
+    property real dampingRatio: pressFeedback ? (Preferences.motion === "gentle" ? .72 : .62)
+                                             : (Preferences.motion === "gentle" ? .86 : .74)
+    property real positionTolerance: pressFeedback ? .0002 : .1
+    readonly property real progress: Math.max(0, Math.min(1, value))
     readonly property real velocityTolerance: positionTolerance * 2 * Math.PI * frequency * Preferences.motionSpeed
     property real minimumValue: -Infinity
     property real maximumValue: Infinity

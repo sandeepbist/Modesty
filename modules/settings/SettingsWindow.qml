@@ -252,6 +252,8 @@ FloatingWindow {
                                                 spacing:8
                                                 Rectangle {
                                                     Layout.preferredWidth:26;Layout.preferredHeight:26;radius:13
+                                                    scale:navMotion.value
+                                                    FrameSpring {id:navMotion;owner:pageButton;pressFeedback:true;targetValue:pageButton.pressed?.9:pageButton.selected?1.08:1}
                                                     color:pageButton.selected?Theme.accent:Theme.withAlpha(Theme.accent,.13)
                                                     Behavior on color { ColorAnimation {duration:Tokens.animFast} }
                                                     Icon {anchors.centerIn:parent;icon:pageButton.modelData.icon;size:14;color:pageButton.selected?Theme.accentText:Theme.accent}
@@ -305,7 +307,7 @@ FloatingWindow {
                         objectName:"settings-result-"+index;width:resultList.width-root.scrollGutter;height:Math.max(72,resultBody.implicitHeight+24);hoverEnabled:true;leftPadding:16;rightPadding:16
                         onClicked:root.navigate(modelData.page,modelData.block,modelData.key)
                         Accessible.name:modelData.label+", "+modelData.path
-                        background:Rectangle {radius:13;color:result.hovered?Theme.withAlpha(Theme.text,.065):Theme.surfaceSolid;border.width:resultList.currentIndex===result.index?1:0;border.color:Theme.withAlpha(Theme.accent,.65)}
+                        background:Rectangle {radius:13;color:result.hovered?Theme.withAlpha(Theme.text,.065):Theme.surfaceSolid;border.width:resultList.currentIndex===result.index?1:0;border.color:Theme.withAlpha(Theme.accent,.65);Behavior on color {ColorAnimation {duration:Tokens.animFast}}}
                         contentItem:RowLayout {id:resultBody;spacing:13
                             Icon {icon:result.modelData.icon;size:19;color:Theme.subtext}
                             ColumnLayout {Layout.fillWidth:true;spacing:4
@@ -324,8 +326,8 @@ FloatingWindow {
                     Loader {
                         id:pageLoader;objectName:"settings-page-content";width:scroll.width-root.scrollGutter;active:window.visible&&!root.searching
                         property real arrival:entrance.value
-                        transform:Translate {y:9*(1-pageLoader.arrival)}
-                        opacity:.8+.2*Math.max(0,Math.min(1,arrival))
+                        transform:Translate {y:16*(1-pageLoader.arrival)}
+                        opacity:.32+.68*entrance.progress
                         function enter():void {entrance.reset(Tokens.reducedMotion?1:0);if(!Tokens.reducedMotion)entrance.start();}
                         FrameSpring {
                             id:entrance;owner:pageLoader;targetValue:1;positionTolerance:.002;enabled:entrance.available&&pageLoader.active

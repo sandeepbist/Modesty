@@ -51,7 +51,7 @@ with tempfile.TemporaryDirectory(prefix='luma-loader-check-') as temporary:
         execs.chmod(0o640)
         calls = []
         active = set()
-        version = loader.SUPPORTED_BUILD
+        version = loader.SUPPORTED_BUILDS[0]
         load_error = None
         reload_error = None
         unload_error = None
@@ -100,6 +100,7 @@ with tempfile.TemporaryDirectory(prefix='luma-loader-check-') as temporary:
         def compile_plugin(command, **kwargs):
             calls.append(command)
             check(command[1:3] == ['-std=c++23', '-O2'])
+            check(f'-DMODESTY_HYPRLAND_BUILD="{version}"' in command)
             Path(command[-1]).write_bytes(b'mock .so')
             return subprocess.CompletedProcess(command, 0)
 
@@ -116,9 +117,9 @@ with tempfile.TemporaryDirectory(prefix='luma-loader-check-') as temporary:
             before = list(calls)
             check(loader.restore() is None and calls == before)
             version = 'unsupported'
-            fails(loader.enable, 'supports only')
+            fails(loader.enable, 'Unsupported Hyprland build unsupported')
             check(not marker.exists() and not script.exists() and execs.read_bytes() == original)
-            version = loader.SUPPORTED_BUILD
+            version = loader.SUPPORTED_BUILDS[0]
             for load_error in ('Stop screen capture before loading', 'ok\nlogical error',
                                'Cannot load a plugin twice!'):
                 fails(loader.enable, 'load failed')
@@ -154,6 +155,9 @@ with tempfile.TemporaryDirectory(prefix='luma-loader-check-') as temporary:
             check(loader.build() != initial_build, 'Router changes reused a stale binary')
             header.unlink()
             check(loader.build() == initial_build)
+            version = loader.SUPPORTED_BUILDS[1]
+            check(loader.build() != initial_build)
+            version = loader.SUPPORTED_BUILDS[0]
             plugin = loader.enable()
             check(json.loads(marker.read_text())['plugin'] == str(plugin))
             check(execs.stat().st_mode & 0o777 == 0o640)
@@ -168,10 +172,10 @@ with tempfile.TemporaryDirectory(prefix='luma-loader-check-') as temporary:
 
             version = 'unsupported'
             before = len(calls)
-            fails(loader.restore, 'supports only')
+            fails(loader.restore, 'Unsupported Hyprland build unsupported')
             check(calls[before:] == [['hyprctl', 'version', '-j']])
             check(snapshot == [path.read_bytes() for path in (marker, script, execs)])
-            version = loader.SUPPORTED_BUILD
+            version = loader.SUPPORTED_BUILDS[0]
             active.clear()
             load_error = 'ABI mismatch'
             fails(loader.restore, 'load failed')
@@ -184,7 +188,8 @@ with tempfile.TemporaryDirectory(prefix='luma-loader-check-') as temporary:
                 loader.main()
             state = json.loads(stdout.getvalue())
             check(state['enabled'] and state['loaded'] and state['supported'])
-            check(state['supportedBuild'] == loader.SUPPORTED_BUILD)
+            check(state['currentBuild'] == state['supportedBuild'] == loader.SUPPORTED_BUILDS[0])
+            check(state['supportedBuilds'] == list(loader.SUPPORTED_BUILDS))
             check(state['inputProtocol'] == 1)
             for unavailable in ('unknown request', '{"protocol":0}', 'null'):
                 with patch.object(loader, 'output', return_value=unavailable):

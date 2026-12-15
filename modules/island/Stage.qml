@@ -14,7 +14,9 @@ Item {
     readonly property real headerInset: presentation?.header ?? 0
     readonly property real bodyApertureWidth: width
     readonly property real bodyApertureHeight: Math.max(0,height-headerInset)
-    readonly property real minimumWidth: Math.min(restingWidth, targetWidth)
+    // Live activities change restingWidth before the first animation frame.
+    property real compactFloor: restingWidth
+    readonly property real minimumWidth: Math.min(compactFloor, restingWidth, targetWidth)
     readonly property real minimumHeight: Math.min(Preferences.barHeight, targetHeight)
     readonly property bool returningToPill: !expanded && !inlineContext && !continuousWidth
     readonly property bool settlingWidth: returningToPill && targetWidth === restingWidth
@@ -22,6 +24,8 @@ Item {
     readonly property real naturalWidth: Tokens.panelExtent(apertureWidth, minimumWidth, maximumWidth, !inlineContext && !continuousWidth)
     readonly property real naturalHeight: Tokens.panelExtent(apertureHeight, minimumHeight, maximumHeight, !inlineContext)
     property string stage
+    property string shortcut: ""
+    readonly property real trackPull: touch.trackPull
     signal activated(real localX)
     property string panel: "idle"
     property real targetWidth: 33
@@ -59,6 +63,10 @@ Item {
         return !["idle", "context", "dropcue", "toast", "authentication", "unlockcheck"].includes(name);
     }
     readonly property bool showingDisclosure: canCrossfade(panel)
+    readonly property real incomingOpacity: {
+        if (stage !== "clock" || !showingDisclosure) return 1;
+        return contentPanes.itemAt(contentPanes.model.indexOf(panel))?.opacity ?? 0;
+    }
     readonly property bool blockingOutgoingContent: {
         if(panel==="idle")return false;
         for(let i=0;i<contentPanes.count;i++) {
@@ -71,7 +79,14 @@ Item {
     property real sharedHoverLift:0
     property real hoverLift: presentation?naturalHoverLift+(sharedHoverLift-naturalHoverLift)*dockProgress:hoverMotion.value
     readonly property real naturalHoverLift: hoverMotion.value
-    FrameSpring {id:hoverMotion;owner:root;targetValue:root.restingHovered?Preferences.hoverLift:0;positionTolerance:.01}
+    FrameSpring {id:hoverMotion;owner:root;targetValue:root.restingHovered?Preferences.hoverLift:0;positionTolerance:.01;dampingRatio:Tokens.panelSpringDamping}
+    property real appearanceScale: 1
+    property bool proxyPressed: false
+    property real sharedPressure: 0
+    readonly property real pressure: pressMotion.value * (1 - dockProgress) + sharedPressure * dockProgress
+    readonly property real visualWidth: width * appearanceScale - Math.min(7, width * .055) * pressure
+    readonly property real visualHeight: height * appearanceScale - Math.min(4, height * .095) * pressure
+    FrameSpring {id:pressMotion;owner:root;pressFeedback:true;targetValue:(touch.pressed||root.proxyPressed)&&!root.expanded&&!Tokens.reducedMotion?1:0}
     function diagnostics(): var {
         const entries=[];for(let i=0;i<contentPanes.count;i++){const p=contentPanes.itemAt(i);entries.push({name:p.modelData,selected:p.selected,opacity:p.opacity,enabled:p.enabled,loaded:!!p.item,status:p.status,width:p.width,height:p.height,input:p.item?.diagnostics?p.item.diagnostics():null});}
         return {name:stage,panel,x,y,width,height,targetWidth,targetHeight,radius:capsule.radius,visible,scale,hoverLift,restingHovered,restWidth:rest.width,restHeight:rest.height,restOpacity:rest.opacity,entries};
@@ -92,7 +107,7 @@ Item {
     FrameSpring {
         id:widthMotion;owner:root;targetValue:root.targetWidth
         enabled:widthMotion.available&&!root.inlineContext&&!root.continuousWidth
-        frequency:root.settlingWidth ? Tokens.panelDepthFrequency : Tokens.panelSpringFrequency
+        frequency:root.settlingWidth ? Tokens.panelDepthFrequency + .25 : Tokens.panelSpringFrequency + .35
         dampingRatio:Tokens.panelSpringDamping
         minimumValue:root.settlingWidth ? -Infinity : root.minimumWidth;maximumValue:root.maximumWidth
         onValueChanged: if (!root.inlineContext && !root.continuousWidth) root.apertureWidth = value
@@ -102,7 +117,7 @@ Item {
     Behavior on apertureWidth {enabled:widthMotion.available&&root.inlineContext&&!root.continuousWidth;SmoothedAnimation {id:levelWidthMotion;velocity:-1;duration:root.expanded?Tokens.morphDuration:Tokens.collapseDuration;reversingMode:SmoothedAnimation.Immediate}}
     FrameSpring {
         id:heightMotion;owner:root;targetValue:root.targetHeight
-        frequency:root.settlingHeight ? Tokens.panelSpringFrequency : Tokens.panelDepthFrequency
+        frequency:root.settlingHeight ? Tokens.panelSpringFrequency + .35 : Tokens.panelDepthFrequency + .25
         dampingRatio:Tokens.panelSpringDamping
         minimumValue:root.settlingHeight ? -Infinity : root.minimumHeight;maximumValue:root.maximumHeight
     }
@@ -117,8 +132,8 @@ Item {
     Rectangle {
         id: outline
         visible: !root.externalDecoration
-        x: 0; y: root.hoverLift
-        width: root.width; height: root.height
+        x: (root.width-width)/2; y: root.hoverLift+(root.height-height)/2
+        width: root.visualWidth; height: root.visualHeight
         radius: capsule.radius
         color: Theme.bgSolid; antialiasing:true
         border.width: 1; border.pixelAligned:false; border.color:Theme.withAlpha(Theme.text,.055)
@@ -126,7 +141,14 @@ Item {
     ClippingRectangle {
         id: capsule
         anchors.fill: parent
-        transform: Translate { y: root.hoverLift }
+        transform: [
+            Scale {
+                origin.x: root.width/2; origin.y: root.height/2
+                xScale: root.width > 0 ? root.visualWidth/root.width : 1
+                yScale: root.height > 0 ? root.visualHeight/root.height : 1
+            },
+            Translate { y: root.hoverLift }
+        ]
         contentInsideBorder: false
         antialiasing: true
         // Shape follows the aperture on every frame, including interrupted closes.
@@ -147,9 +169,10 @@ Item {
             width:root.presentation?.restWidth??Math.min(root.width,root.restingWidth)
             height: Preferences.barHeight
             x:root.presentation?root.presentation.restSceneX-root.x:root.stage==="media"?parent.width-width:root.stage==="controls"?0:(parent.width-width)/2
-            opacity: Math.max(root.dockProgress, !root.expanded && root.height <= Preferences.barHeight + 30 ? 1 : 0)
+            property real presence: !root.expanded && root.height <= Preferences.barHeight + 30 ? 1 : 0
+            Behavior on presence { NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
+            opacity: Math.max(root.dockProgress, presence)
             visible: opacity > 0; enabled: root.dockProgress>0 || (!root.expanded && root.nearRest)
-            Behavior on opacity { NumberAnimation { duration: Tokens.animFast } }
         }
         Repeater {
             id: contentPanes
@@ -207,7 +230,7 @@ Item {
                 readonly property real maximumBodyHeight:Math.max(0,root.maximumHeight-root.headerInset)
                 readonly property real viewportHeight:Math.min(height,Math.max(0,maximumBodyHeight-inset*2))
                 y: inset+root.headerInset
-                readonly property real resumeAmount:Math.max(0,Math.min(1,resumeMotion.value))
+                readonly property real resumeAmount:resumeMotion.progress
                 readonly property real fittingHeight:["quicksettings","notes","aiaccounts","toast","media"].includes(modelData)?viewportHeight:height
                 readonly property real presentationScale:presentation==="held"?outgoingScale:presentation==="resume"?resumeScale+(1-resumeScale)*resumeAmount:Math.max(0,Math.min(1,(root.bodyApertureWidth-inset*2)/Math.max(1,layoutWidth),(root.bodyApertureHeight-inset*2)/Math.max(1,fittingHeight)))
                 readonly property real visibleScale:presentation==="entrance"&&presented?1:presentationScale
@@ -222,27 +245,31 @@ Item {
                 transform: [
                     Scale {
                         origin.x:root.stage==="media"?content.width:root.stage==="controls"?0:content.width/2
-                        xScale:content.picker ? 1 : content.disclosure ? .975 + .025 * content.visibleScale : content.visibleScale
+                        xScale:content.picker ? 1 : content.disclosure ? .94 + .06 * content.visibleScale : content.visibleScale
                         yScale:xScale
                     },
                     Translate {
-                        y:content.disclosure ? -10*(1-content.exposure*content.revealAmount) : 0
+                        y:content.disclosure ? -14*(1-arrival.value*content.revealAmount) : 0
                     }
                 ]
                 source: root.panelSources[modelData]
-                active: selected || opacity > 0 || (root.stage === "clock" && ["clock","launcher"].includes(modelData)) || (root.stage === "controls" && modelData === "quicksettings")
+                active: selected || opacity > 0 || (root.stage === "clock" && ["clock","launcher"].includes(modelData))
+                    || (modelData === "calendar" && root.panel === "clock")
+                    || (root.stage === "controls" && modelData === "quicksettings")
                 asynchronous: !picker && !["launcher", "dropcue", "files"].includes(modelData)
                 visible: opacity > 0 || (selected && modelData === "launcher")
                 enabled: selected && (modelData === "launcher" || (opacity > .7 && visibleScale > .82))
-                // Render the settled layout once and fit it into the moving aperture.
-                // Geometry drives the reveal; no per-frame opacity animation restarts.
-                property real exposure:selected&&status===Loader.Ready&&!root.blockingOutgoingContent?1:0
-                Behavior on exposure {
-                    NumberAnimation {
-                        duration: Tokens.reducedMotion ? 0 : Math.round((content.selected ? 140
-                            : !content.disclosure ? 70 : root.expanded ? 140 : 210) / Preferences.motionSpeed)
-                        easing.type:content.disclosure ? Easing.InOutQuad : Easing.OutCubic
-                    }
+                // Keep the spring's momentum on reversal. Only translation can overshoot.
+                readonly property real exposure: arrival.progress
+                FrameSpring {
+                    id: arrival
+                    owner: root.parent
+                    enabled: available && root.visible
+                    targetValue: content.selected && content.status === Loader.Ready && !root.blockingOutgoingContent ? 1 : 0
+                    frequency: !content.disclosure ? 8 : !content.selected && root.showingDisclosure ? 7 : 5.2
+                    dampingRatio: Tokens.panelSpringDamping
+                    minimumValue: 0
+                    positionTolerance: .001
                 }
                 opacity:exposure*revealAmount*(modelData==="context"&&Context.kind==="workspace"?1-root.dockProgress:1)
                 z: selected ? 1 : 0
@@ -254,14 +281,14 @@ Item {
     }
     // Keep pointer geometry still while the visible surface settles under it.
     HoverHandler { id: hover; enabled:root.dockProgress===0; margin: 6; blocking: false; onHoveredChanged: IslandState.hover(root.stage, hovered) }
-    MouseArea {
+    PillInput {
+        id: touch
         parent: root
         Component.onCompleted: parent = root
         x: -6; y: 0; width: root.width + 12; height: root.height + 7
         enabled: (!root.restingContentInteractive || root.expanded) && root.dockProgress===0 && root.width > 0 && root.height > 0 && ((!root.expanded && root.nearRest) || root.panel === "context")
-        acceptedButtons: Qt.LeftButton
-        cursorShape: Qt.PointingHandCursor
-        onClicked: mouse => root.activated(mouse.x - 6)
+        shortcut: root.panel === "idle" ? root.shortcut : ""
+        onTapped: localX => root.activated(localX - 6)
     }
     TapHandler { acceptedButtons: Qt.RightButton; onTapped: IslandState.menuOpen ? IslandState.dismissCurrent() : IslandState.openMenu("quicksettings") }
 }

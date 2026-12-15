@@ -53,6 +53,7 @@ PanelWindow {
     IslandSurface {
         id: surface
         monitor:root.monitor
+        nativeClockPressed:root.dropTargetWindow?.clockPressed??false
 
         anchors.horizontalCenter: parent.horizontalCenter
         y: Preferences.topMargin-6*(1-Startup.progress)

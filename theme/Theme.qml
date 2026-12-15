@@ -22,7 +22,7 @@ Singleton {
     property var previewWallpaperVariants:null
     property bool previewSyncPending:false
     property bool restoringPreview:false
-    readonly property int paletteMotion: Tokens.reducedMotion ? 0 : (previewWallpaperVariants || restoringPreview ? 120 : 320)
+    readonly property int paletteMotion: Tokens.duration(previewWallpaperVariants || restoringPreview ? 120 : 320)
     function installWallpaperData(palette,data):void {wallpaperData=data;loadWallpaperPalette(palette);scheduleSync();}
     function showWallpaperPreview(palette):void {
         if (paletteName !== "wallpaper" || !validPalette(palette.dark) || !validPalette(palette.light)) return;

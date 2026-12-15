@@ -9,9 +9,10 @@ The island shares one client surface with Luma indicators, so its clock, dock an
 controls are also absent from the capture. Capture omits all closing snapshots,
 drag previews, IME overlays and cursor images. Those remain available locally.
 
-Only Hyprland build `c26dbf9337998ba9afcfe84050e36969bb787598` with matching
-headers and dependency ABI is supported. The first implementation accepts GL,
-sRGB, scale 1, unrotated, non-mirrored outputs. Unsupported capture requests fail.
+The plugin supports Hyprland commits `c26dbf9337998ba9afcfe84050e36969bb787598`
+and `e537b2fce29e4bac191e73fd3c77ec3de80b7ffe`. It requires headers and a
+dependency ABI that match the running build. It accepts unrotated, non-mirrored
+outputs with GL, sRGB, and scale 1. Unsupported capture requests fail.
 If rendering fails after a request starts, the client receives a failed frame.
 The export target stays black rather than receiving the normal desktop texture.
 The plugin refuses to load while a capture session or permission snapshot exists.
@@ -21,8 +22,9 @@ Stop capture before loading so an old, unfiltered frame cannot be delivered late
 
 In Modesty, open **Settings → Luma → Assistant → Screen sharing** and toggle
 **Hide Luma from screen sharing**. The switch shows the saved setting; the status
-below it reports whether protection is active. Refresh checks changes made from
-the command line. Stop sharing before changing the setting.
+below it reports whether protection is active. If the build is unsupported, the
+status shows the running and supported commits. Refresh checks changes made
+from the command line. Stop sharing before changing the setting.
 
 Enable it from this checkout on the supported setup:
 
@@ -38,13 +40,17 @@ restores the plugin. If the installed compositor becomes incompatible, restorati
 fails and native protection can black out the shared monitor. Check `status` after
 a compositor update. Both `enabled` and `loaded` must be true for this feature.
 
-Luma still opens with Super+Space and accepts keyboard input. No per-call toggle
-is needed. The same setting also enables private interaction. The canvas stays
-hidden until native routing is armed. Click Luma to type there, or click the
-browser to return typing while Luma stays visible. Escape closes Luma in either
-case. Drag the handle in its header to move it within the current screen. Tab to
-the handle and use arrow keys for keyboard movement. Repeating Super+Space
-resumes Luma typing without clearing or closing it.
+Luma still opens with Super+Space and accepts keyboard input. Under **Screen
+sharing**, turn off **Private typing** to use normal focus while Screen Hide
+protects the canvas. Private typing is on by default. Analyze Page requires it.
+The attachment picker, previews, menu, and tooltips render inside the canvas.
+If Luma detects protection loss, it hides the entire canvas.
+
+With private typing on, the canvas stays hidden until the input router is ready.
+Click Luma to type there, or click the browser to return typing while Luma stays
+visible. Escape closes Luma in either case. Drag the handle to move the canvas
+within the current screen. Tab to the handle and use arrow keys for keyboard
+movement. Repeating Super+Space resumes typing without clearing the canvas.
 
 Private interaction retains the browser's native keyboard focus. The production
 test checks Chromium DOM focus and blur events. This does not guarantee that a
@@ -106,6 +112,12 @@ and compares its captured image with the ordinary desktop capture.
 Pass `--loader` to exercise the real enable/restore/disable helper and a fresh
 nested startup. It writes only that nested compositor's temporary configuration.
 
+Pass `--portal` to check full-monitor frames from the Hyprland ScreenCast
+portal. The test reads the actual PipeWire stream and compares frames with
+protection off and on. It uses a private session bus and a synthetic desktop.
+This check requires `xdg-desktop-portal-hyprland`, `pipewire`, `wireplumber`,
+`python-gobject`, and `gst-plugin-pipewire` on Arch.
+
 The expired-session regression uses the installed Wayland protocol XML:
 
 ```sh
@@ -124,6 +136,9 @@ input devices inside a nested compositor:
 python3 tests/luma-private-live.py --plugin PATH_TO_BUILT_PLUGIN
 ```
 
+Pass `--focus-only` to check normal typing with Screen Hide on, switching
+keyboard modes, and hiding the canvas after the plugin unloads.
+
 It checks editing, clipboard, pointer handoff, drag bounds, menus, attachments,
 Escape, held keys, modifier draining, lock, target loss, unsupported input states,
 toggle transactions and capture pixels while interacting. Only answer generation
@@ -134,11 +149,12 @@ is replaced by a local fixture. It does not send test prompts to a provider.
 The isolated verification can exercise the production canvas, protocol lifecycle,
 legacy blur, additional plugins and cold-start restoration. The callback check
 exercises frame completion and destruction under ASan and UBSan.
-Application-level recipient verification remains separate and incomplete.
+The portal check covers the local source stream. Live recipient verification
+in Google Meet and Microsoft Teams remains incomplete.
 The implementation uses internal function hooks and temporarily exchanges renderer resources during a
 synchronous capture pass. A compositor plugin can crash the desktop if its
 assumptions are wrong. Do not treat the nested fixture as proof of compatibility
-with other plugins, the portal, Google Meet or Discord.
+with other plugins or conferencing apps.
 
 This protects the compositor capture path. A camera, privileged GPU capture or
 another compositor capturing a nested desktop can still see the local image.

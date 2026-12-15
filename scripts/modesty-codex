@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Launch installed Codex with the account selected in Modesty."""
+import json
+import os
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+
+
+def install(command, original):
+    launcher = Path(__file__).resolve()
+    if command.resolve() == launcher and os.access(original, os.X_OK):
+        return
+    if not command.is_symlink() or not os.access(command, os.X_OK):
+        raise SystemExit(f"Expected a Codex CLI symlink at {command}")
+    target = os.readlink(command)
+    if not os.path.lexists(original):
+        original.symlink_to(target)
+    if not original.is_symlink() or os.readlink(original) != target:
+        raise SystemExit(f"Existing Codex backup at {original} does not match {command}")
+    with TemporaryDirectory(dir=command.parent) as directory:
+        link = Path(directory) / command.name
+        link.symlink_to(launcher)
+        link.replace(command)
+
+
+def main():
+    home = Path.home()
+    command = home / '.local/bin/codex'
+    original = command.with_name('codex.modesty-original')
+    args = sys.argv[1:]
+    if Path(sys.argv[0]).name == 'modesty-codex' and args == ['--install']:
+        install(command, original)
+        return
+
+    if 'CODEX_HOME' not in os.environ and args[:1] != ['app-server']:
+        state = Path(os.environ.get('XDG_STATE_HOME') or home / '.local/state')
+        try:
+            selection = json.loads((state / 'modesty/codex-cli.json').read_text())
+            directory = selection['directory']
+            if not os.path.isabs(directory) or not Path(directory).is_dir():
+                raise ValueError('Selected Codex home is unavailable')
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            raise SystemExit(f'Modesty could not load the selected Codex account: {error}') from None
+        else:
+            os.environ['CODEX_HOME'] = directory
+            if selection.get('fileAuth') is True:
+                if selection.get('sqliteHome'):
+                    os.environ.setdefault('CODEX_SQLITE_HOME', selection['sqliteHome'])
+                args = ['-c', 'cli_auth_credentials_store="file"', *args]
+
+    # T3 starts app-server with an explicit shadow home, including older profiles.
+    if 'CODEX_HOME' in os.environ and 'CODEX_SQLITE_HOME' not in os.environ:
+        shadow = Path(os.environ['CODEX_HOME'])
+        managed = Path(os.environ.get('T3CODE_HOME') or home / '.t3') / 'modesty-codex-accounts'
+        config = shadow / 'config.toml'
+        if shadow.parent == managed and shadow.name.startswith('modesty_') and config.is_symlink():
+            os.environ['CODEX_SQLITE_HOME'] = os.path.abspath(shadow / config.readlink().parent)
+
+    os.execv(original, [str(original), *args])
+
+
+if __name__ == '__main__':
+    main()

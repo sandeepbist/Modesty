@@ -14,6 +14,7 @@ FocusScope {
     property var controller: AiAccounts
     property bool threadView: false
     property bool choosingThread: false
+    FrameSpring {id:pickerMotion;owner:panel;targetValue:panel.choosingThread?1:0;positionTolerance:.001}
     property string switchFeedback: ""
     property real now: Date.now() / 1000
     readonly property var threads: controller.threads || []
@@ -135,8 +136,7 @@ FocusScope {
                     PanelText { Layout.fillWidth: true; text: threadPicker.text; font.pixelSize: Tokens.textSize(13) }
                     Icon {
                         icon: "expand_more"; size: 16; color: Theme.subtext
-                        rotation: panel.choosingThread ? 180 : 0
-                        Behavior on rotation { NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
+                        rotation: 180 * pickerMotion.value
                     }
                 }
                 background: Rectangle {
@@ -151,6 +151,8 @@ FocusScope {
                 id: threadList
                 objectName: "accounts-thread-list"
                 visible: panel.threadView && panel.choosingThread
+                opacity: pickerMotion.progress
+                transform: Translate { y: -10 * (1-pickerMotion.value) }
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.min(5, count) * 34
                 clip: true
@@ -209,7 +211,7 @@ FocusScope {
                 Layout.leftMargin: 12; Layout.rightMargin: 12
                 visible: !panel.choosingThread && !panel.controller.error && !!text
                 text: panel.controller.switchingThread ? "Switching thread…"
-                    : panel.controller.switchingGlobal && !panel.controller.queuedAccountId ? "Switching accounts…"
+                    : panel.controller.switchAfterRefresh || (panel.controller.switchingGlobal && !panel.controller.queuedAccountId) ? "Switching accounts…"
                     : panel.controller.resuming ? "Resuming thread…"
                     : panel.switchFeedback || panel.controller.notice
                         || (panel.controller.queuedAccountId ? "Account switch queued for T3 startup" : "")
@@ -223,6 +225,8 @@ FocusScope {
                 Layout.fillWidth: true
                 spacing: 3
                 visible: !panel.choosingThread
+                opacity: 1 - pickerMotion.progress
+                transform: Translate { y: 10 * pickerMotion.value }
                 Repeater {
                     model: accountRows
                     AccountCard {

@@ -31,12 +31,15 @@ Item {
         readonly property bool welcomeRequested:clockViewport.stage.panel==="context"&&Context.kind==="welcome"
         readonly property bool levelRequested:clockViewport.stage.panel==="context"&&["volume","brightness"].includes(Context.kind)
         property var levelEvent:({kind:"volume",icon:"volume_up",value:0})
-        readonly property real levelTarget:levelRequested?1:0
-        property real levelAmount:levelTarget
-        Behavior on levelAmount {enabled:!Tokens.reducedMotion;NumberAnimation {id:levelMotion;duration:clockViewport.levelRequested?Tokens.morphDuration:Tokens.collapseDuration;easing.type:Easing.OutCubic}}
-        function settleLevel():void {
-            levelMotion.stop();
-            clockViewport.levelAmount=Qt.binding(()=>clockViewport.levelTarget);
+        readonly property real levelAmount: levelMotion.progress
+        FrameSpring {
+            id: levelMotion
+            owner: clockViewport
+            targetValue: clockViewport.levelRequested ? 1 : 0
+            frequency: clockViewport.levelRequested ? 5.6 : 6.4
+            dampingRatio: .82
+            minimumValue: 0; maximumValue: 1
+            positionTolerance: .001
         }
         Connections {target:Context;function onEventChanged(){if(clockViewport.levelRequested)clockViewport.levelEvent=Context.event;}}
         onLevelRequestedChanged:if(levelRequested)levelEvent=Context.event
@@ -56,38 +59,48 @@ Item {
         onWelcomeRequestedChanged:Qt.callLater(settleWelcome)
         Connections {target:clockViewport.stage;function onPanelChanged(){if(!clockViewport.welcomeRequested&&clockViewport.stage.panel!=="idle")clockViewport.cancelWelcome();}}
         Connections {target:Context;function onKindChanged(){if(Context.kind!=="welcome")clockViewport.cancelWelcome();}}
-        Connections {target:Tokens;function onReducedMotionChanged(){if(Tokens.reducedMotion){clockViewport.settleLevel();clockViewport.settleWelcome();}}}
+        Connections {target:Tokens;function onReducedMotionChanged(){if(Tokens.reducedMotion)clockViewport.settleWelcome();}}
         NumberAnimation {id:welcomeMotion;target:clockViewport;property:"welcomeAmount";easing.type:Easing.InOutCubic}
     RollingText {
         id: clockLabel
         readonly property bool compactStatus:clockViewport.dockProgress===0&&clockViewport.stage.panel==="context"&&Context.kind==="workspace"
         property bool returningFromWeek: false
-        property real weekOffset: clockViewport.stage.panel === "clock" ? 13 : 0
+        property bool handingOff: false
+        FrameSpring {
+            id: weekMotion
+            owner: clockViewport
+            targetValue: clockViewport.stage.panel === "clock" ? 1 : 0
+            frequency: Tokens.panelDepthFrequency
+            dampingRatio: Tokens.panelSpringDamping
+            positionTolerance: .001
+        }
+        readonly property real weekOffset: 13 * weekMotion.value
         Connections { target: clockViewport.stage; function onPanelChanged() {
+            clockLabel.handingOff = clockLabel.opacity > .99 && clockViewport.stage.showingDisclosure;
             if (clockViewport.stage.panel === "clock") clockLabel.returningFromWeek = true;
             else if (clockViewport.stage.panel !== "idle") clockLabel.returningFromWeek = false;
         } }
         x:(parent.width-width)/2
         y:(weekOffset-Preferences.barHeight*(clockViewport.welcomeAmount+clockViewport.levelAmount) - (clockViewport.stage.panel === "idle" ? Preferences.barHeight * clockViewport.agentReveal : 0))*(1-clockViewport.dockProgress)
         width:Math.min(Math.max(0,clockViewport.stage.width-clockViewport.stage.privacyExtension*(1-clockViewport.dockProgress)),clockInkMeasure.advanceWidth+2); height: Preferences.barHeight
-        scale: clockViewport.stage.panel === "idle" ? clockViewport.stage.scale : 1
+        scale: 1 + (19 / Tokens.pillTextSize - 1) * weekMotion.value * (1 - clockViewport.dockProgress)
+            - .045 * clockViewport.stage.pressure
         font.family:Tokens.clockFont; font.kerning:true; font.hintingPreference:Font.PreferVerticalHinting; font.preferTypoLineMetrics:true
         font.features: ({tnum:1})
         slideDigits: !compactStatus
-        text: compactStatus?Context.label:Time.timeStr; font.pixelSize: clockViewport.stage.panel === "clock" ? 19+(Tokens.pillTextSize-19)*clockViewport.dockProgress : Tokens.pillTextSize; font.weight: compactStatus ? Tokens.pillTextWeight : Font.DemiBold
+        text: compactStatus?Context.label:Time.timeStr; font.pixelSize: Tokens.pillTextSize; font.weight: compactStatus ? Tokens.pillTextWeight : Font.DemiBold
         horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
         property real clockVisibility: clockViewport.levelRequested || clockViewport.levelAmount > 0
             || clockViewport.welcomeRequested || compactStatus || clockViewport.stage.panel === "clock"
             || clockViewport.stage.panel === "idle" || clockViewport.stage.showingDisclosure ? 1 : 0
         property real holdClock: clockViewport.stage.panel === "clock"
             || (clockViewport.stage.panel === "idle" && returningFromWeek) ? 1 : 0
-        opacity: Math.max(clockViewport.dockProgress, clockVisibility * (1 - (1 - holdClock)
-            * Tokens.smoothStep((clockViewport.stage.height - Preferences.barHeight) / 112)))
+        // Keep the time legible while a cold panel is still loading.
+        readonly property real coverage: Math.min(Tokens.smoothStep((clockViewport.stage.height - Preferences.barHeight) / 112),
+            handingOff ? Tokens.smoothStep(clockViewport.stage.incomingOpacity / .25) : 1)
+        opacity: Math.max(clockViewport.dockProgress, clockVisibility * (1 - (1 - holdClock) * coverage))
         visible: opacity > 0
-        Behavior on weekOffset { NumberAnimation { duration: clockViewport.stage.expanded ? Tokens.morphDuration : Tokens.collapseDuration; easing.type: Easing.OutCubic } }
-        Behavior on font.pixelSize { NumberAnimation { duration: Tokens.morphDuration; easing.type: Easing.InOutCubic } }
         Behavior on clockVisibility { NumberAnimation { duration: Tokens.animFast; easing.type: Easing.InOutQuad } }
-        Behavior on holdClock { NumberAnimation { duration: Tokens.animFast; easing.type: Easing.InOutQuad } }
     }
     PrivacyIndicator {
         id:clockPrivacy
@@ -115,8 +128,8 @@ Item {
         SequentialAnimation {
             id: helloWrite
             PropertyAction { target:helloOverlay; property:"reveal"; value:0 }
-            PauseAnimation { duration:Tokens.reducedMotion?0:Math.round(340/Preferences.motionSpeed) }
-            NumberAnimation { target:helloOverlay; property:"reveal"; from:0; to:1; duration:Tokens.reducedMotion?0:1550; easing.type:Easing.InOutSine }
+            PauseAnimation { duration:Tokens.duration(340) }
+            NumberAnimation { target:helloOverlay; property:"reveal"; from:0; to:1; duration:Tokens.duration(1550); easing.type:Easing.InOutSine }
         }
         WelcomeWord {id:helloWord;anchors.centerIn:parent;width:Math.max(0,parent.width-36);height:Math.max(16,Preferences.barHeight-14);progress:helloOverlay.reveal}
     }

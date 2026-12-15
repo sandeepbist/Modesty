@@ -28,6 +28,7 @@ Rectangle {
     height:wrap?label.implicitHeight+14:30;radius:10;x:heldPosition.x;y:heldPosition.y;z:100
     color:Theme.surfaceSolid;border.width:1;border.color:Theme.withAlpha(Theme.text,.1)
     opacity:0;visible:opacity>0
+    transform:Translate {y:-4*(1-root.opacity)}
     PanelText {id:label;anchors.centerIn:parent;width:parent.width-22;text:root.heldText;font.pixelSize:Tokens.captionSize;wrapMode:root.wrap?Text.WordWrap:Text.NoWrap;elide:root.wrap?Text.ElideNone:Text.ElideRight}
     NumberAnimation {id:fade;target:root;property:"opacity";duration:Tokens.animFast;easing.type:Easing.OutCubic}
 }

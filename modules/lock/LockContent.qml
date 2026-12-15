@@ -19,23 +19,39 @@ Item {
     property real departure: 0
     readonly property bool modern: Preferences.lockScreenStyle === "modern"
     readonly property int transitionDuration: Tokens.lockTransitionDuration
+    readonly property real backdropArrival: modern ? Tokens.smoothStep(arrival) : arrival
+    readonly property real clockArrival: {
+        // The extra lift has zero velocity at both ends. Keep it out of the wallpaper fade.
+        const lift = arrival * (1 - arrival);
+        return backdropArrival + (Tokens.gentle ? 5 : 6) * arrival * lift * lift;
+    }
     readonly property real departureElapsed: departure * Tokens.lockDepartureDuration
     readonly property real clockDockedAt: Tokens.lockReturnLead + transitionDuration
     readonly property real desktopRevealAt: clockDockedAt + Tokens.lockReboundDuration
     readonly property real clockDeparture: {
         if (!Tokens.modernLockMotion) return departure;
         const travel = Math.max(0, Math.min(1, (departureElapsed - Tokens.lockReturnLead) / transitionDuration));
-        if (departureElapsed <= clockDockedAt || !Tokens.lockReboundDuration)
-            return (1 - Math.cos(Math.PI * travel)) / 2;
+        if (!Tokens.lockReboundDuration) return Tokens.smoothStep(travel);
+        // Match velocity through the dock point, even at custom travel durations.
+        const speed = Tokens.gentle ? .04 : .065;
+        if (departureElapsed <= clockDockedAt) {
+            const endSlope = speed * transitionDuration / Tokens.lockReboundDuration;
+            return Tokens.smoothStep(travel) - endSlope * travel * travel * (1 - travel);
+        }
         const settle = Math.min(1, (departureElapsed - clockDockedAt) / Tokens.lockReboundDuration);
-        const lift = Math.sin(Math.PI * settle);
-        return 1 + .006 * lift * lift;
+        return 1 + speed * settle * (1 - settle) * (1 - settle);
     }
     readonly property real desktopReveal: Tokens.modernLockMotion
         ? Tokens.smoothStep((departureElapsed - desktopRevealAt) / Tokens.lockDesktopFade) : departure
-    onDepartingChanged: if (departing || (departure > 0 && Session.locked)) {
+    onDepartingChanged: {
+        if (!departing && !Session.locked && !preview) return;
+        if (modern && arrivalStarted && arrival < 1) {
+            if (departing) arrivalMotion.stop();
+            else arrivalMotion.start();
+        }
         departureMotion.stop();
         departureMotion.to = departing ? 1 : 0;
+        departureMotion.duration = Math.round(Tokens.lockDepartureDuration * Math.abs(departureMotion.to - departure));
         departureMotion.start();
     }
     property real errorOffset: 0
@@ -54,17 +70,33 @@ Item {
     // Start after the first presented buffer, not while the lock surface and
     // its cached blur are still being created. Input remains compositor-locked.
     Connections {
+        target: root.arrivalStarted ? null : root.Window.window
+        function onFrameSwapped() {
+            root.arrivalStarted = true;
+            if (!root.modern || !root.departing) arrivalMotion.start();
+        }
+    }
+    Connections {
         target:root.Window.window
-        function onFrameSwapped(){if(!root.arrivalStarted){root.arrivalStarted=true;arrivalMotion.start();}}
         function onActiveChanged(){Qt.callLater(root.focusPassword);}
         function onActiveFocusItemChanged(){Qt.callLater(root.focusPassword);}
     }
-    NumberAnimation {id: arrivalMotion; target: root; property: "arrival"; to: 1; duration: root.transitionDuration; easing.type: root.modern ? Easing.InOutSine : Easing.OutCubic}
-    NumberAnimation {id: departureMotion; target: root; property: "departure"; duration: Tokens.lockDepartureDuration; easing.type: root.modern ? Easing.Linear : Easing.InOutCubic}
+    Connections {
+        target: Tokens
+        function onReducedMotionChanged() {
+            if (!Tokens.reducedMotion) return;
+            arrivalMotion.stop();
+            departureMotion.stop();
+            root.arrival = 1;
+            root.departure = root.departing ? 1 : 0;
+        }
+    }
+    NumberAnimation {id: arrivalMotion; target: root; property: "arrival"; to: 1; duration: root.transitionDuration; easing.type: root.modern ? Easing.Linear : Easing.OutCubic}
+    NumberAnimation {id: departureMotion; target: root; property: "departure"; easing.type: root.modern ? Easing.Linear : Easing.InOutCubic}
     Item {
         id: backdrop
         anchors.fill: parent
-        opacity: root.revealDesktop ? root.arrival * (1 - root.desktopReveal) : 1
+        opacity: root.revealDesktop ? root.backdropArrival * (1 - root.desktopReveal) : 1
         // This texture exists only while locked. Its static contents are reused
         // throughout departure, without scaling or rebuilding the blur.
         layer.enabled: !root.modern || root.revealDesktop
@@ -77,16 +109,18 @@ Item {
             fillMode: Image.PreserveAspectCrop
             asynchronous: false; cache: true
         }
-        MultiEffect {
-            anchors.fill: parent; source: wallpaperImage
-            blurEnabled: !root.modern && Preferences.lockBlur > 0
-            blurMax: 48; blur: Preferences.lockBlur; saturation: -.04
-            visible: wallpaperImage.status === Image.Ready && blurEnabled
+        Loader {
+            anchors.fill: parent
+            active: !root.modern && Preferences.lockBlur > 0 && wallpaperImage.status === Image.Ready
+            sourceComponent: MultiEffect {
+                source: wallpaperImage
+                blurEnabled: true; blurMax: 48; blur: Preferences.lockBlur; saturation: -.04
+            }
         }
         Rectangle {
             anchors.fill: parent
             color: Theme.wallpaperScrim
-            opacity: Preferences.lockDim * (root.modern && !root.revealDesktop ? root.arrival * (1 - root.desktopReveal) : 1)
+            opacity: Preferences.lockDim * (root.modern && !root.revealDesktop ? root.backdropArrival * (1 - root.desktopReveal) : 1)
         }
         Rectangle {
             anchors.fill: parent
@@ -114,7 +148,7 @@ Item {
         id: modernView
         ModernLockView {
             preview: root.preview; departing: root.departing
-            arrival: root.arrival; departure: root.clockDeparture
+            arrival: root.clockArrival; departure: root.clockDeparture
             wallpaper: wallpaperImage
         }
     }
@@ -183,7 +217,7 @@ Item {
                     anchors.fill: parent; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter
                     opacity: password.text.length || root.departing ? 0 : 1
                     visible: opacity > 0
-                    Behavior on opacity { NumberAnimation { duration: Tokens.reducedMotion ? 0 : 90 } }
+                    Behavior on opacity { NumberAnimation { duration: Tokens.duration(90) } }
                     text: passwordField.busy ? "" : root.preview ? "Password" : Session.prompt
                     font.pixelSize: 14; color: Theme.withAlpha(Theme.wallpaperText,.72)
                 }
@@ -225,10 +259,10 @@ Item {
     }
     SequentialAnimation {
         id: errorMotion
-        NumberAnimation {target: root; property: "errorOffset"; to: -4; duration: 50; easing.type: Easing.OutQuad}
-        NumberAnimation {target: root; property: "errorOffset"; to: 4; duration: 70; easing.type: Easing.InOutQuad}
-        NumberAnimation {target: root; property: "errorOffset"; to: -2; duration: 65; easing.type: Easing.InOutQuad}
-        NumberAnimation {target: root; property: "errorOffset"; to: 0; duration: 90; easing.type: Easing.OutCubic}
+        NumberAnimation {target: root; property: "errorOffset"; to: -4; duration:Tokens.duration(50); easing.type: Easing.OutQuad}
+        NumberAnimation {target: root; property: "errorOffset"; to: 4; duration:Tokens.duration(70); easing.type: Easing.InOutQuad}
+        NumberAnimation {target: root; property: "errorOffset"; to: -2; duration:Tokens.duration(65); easing.type: Easing.InOutQuad}
+        NumberAnimation {target: root; property: "errorOffset"; to: 0; duration:Tokens.duration(90); easing.type: Easing.OutCubic}
     }
     Connections {
         target: Session

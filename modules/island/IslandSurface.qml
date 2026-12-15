@@ -8,9 +8,14 @@ Item {
     property real availableWidth: 1000
     property real availableHeight: 1080
     property var monitor: null
-    readonly property real dockProgress: Math.max(0,Math.min(1,dockMotion.value))
+    readonly property real dockProgress: dockMotion.progress
     readonly property real dockVelocity: dockMotion.velocity
-    FrameSpring {id:dockMotion;owner:root;targetValue:IslandState.restingMode===IslandState.Dock||(root.compactDisclosure&&root.dockBody)?1:0;minimumValue:0;maximumValue:1;positionTolerance:.0002}
+    FrameSpring {
+        id:dockMotion;owner:root
+        targetValue:IslandState.restingMode===IslandState.Dock||(root.compactDisclosure&&root.dockBody)?1:0
+        minimumValue:0;maximumValue:1;positionTolerance:.0002
+        dampingRatio:Tokens.gentle ? .96 : .9
+    }
     readonly property real naturalCenterX: (width-center.naturalWidth+center.privacyExtension)/2
     readonly property real naturalLeftX: naturalCenterX-(left.visible?gap:0)-left.naturalWidth
     readonly property real naturalRightX: naturalCenterX+center.naturalWidth+(right.visible?gap:0)
@@ -37,20 +42,36 @@ Item {
     readonly property real compactActivityCapacity: Math.max(0,rightCapacity-overflowWidth)
     readonly property real dockActivityNeed: Activities.active?(compactDisclosure?(compactActivityCapacity>=activity.condensedMinimumWidth?Math.min(Math.max(64,activity.condensedMinimumWidth),compactActivityCapacity):compactActivityCapacity>=20?20:0):Activities.width):0
     readonly property real overflowWidth: compactDisclosure?20:0
-    readonly property real dockRightNeed: dockActivityNeed+(compactDisclosure?overflowWidth:right.visible?(dockActivityNeed>0?dockMediaGap:0)+status.dockImplicitWidth:0)
+    // Move the neighbouring controls and their hit regions with each live slot.
+    // At narrow widths the overflow layout needs its exact space immediately.
+    FrameSpring {
+        id: activitySlot; owner: root
+        enabled: available && root.dockProgress>0 && !root.compactDisclosure
+        targetValue: root.dockActivityNeed
+        frequency: 5; dampingRatio: .9; minimumValue: 0; positionTolerance: .02
+    }
+    readonly property real dockActivityWidth: Math.max(0,Math.min(compactActivityCapacity,activitySlot.value))
+    readonly property real activityGap: compactDisclosure||!right.visible?0:Math.min(dockMediaGap,dockActivityWidth/4)
+    readonly property real dockRightNeed: dockActivityWidth+activityGap+(compactDisclosure?overflowWidth:right.visible?status.dockImplicitWidth:0)
     readonly property real leftCapacity: Math.max(0,halfCapacity-clockViewport.clockTextWidth/2-dockCenterGap-dockEdgePadding)
     readonly property real rightCapacity: Math.max(0,halfCapacity-clockViewport.clockTextWidth/2-dockPrivacyNeed-dockCenterGap-dockEdgePadding)
     readonly property bool dockMediaFits: dockMediaWanted&&dockMediaNeed<=leftCapacity
-    readonly property real dockMediaWidth: dockMediaFits?dockMediaNeed:0
-    readonly property real dockWorkspaceWidth: Math.min(workspaces.preferredWidth,Math.floor(Math.max(0,leftCapacity-dockMediaWidth-(dockMediaWidth>0&&workspaces.preferredWidth>0?dockMediaGap:0))/workspaces.targetPitch)*workspaces.targetPitch)
-    readonly property real dockLeftNeed: dockWorkspaceWidth+dockMediaWidth+(dockWorkspaceWidth>0&&dockMediaWidth>0?dockMediaGap:0)
+    FrameSpring {
+        id: mediaSlot; owner: root
+        enabled: available && root.dockProgress>0 && !root.compactDisclosure
+        targetValue: root.dockMediaFits ? root.dockMediaNeed : 0
+        frequency: 5; dampingRatio: .9; minimumValue: 0; positionTolerance: .02
+    }
+    readonly property real dockMediaWidth: Math.max(0,Math.min(leftCapacity,mediaSlot.value))
+    readonly property real mediaGap: workspaces.preferredWidth>0?Math.min(dockMediaGap,dockMediaWidth/3):0
+    readonly property real dockWorkspaceWidth: Math.min(workspaces.preferredWidth,Math.floor(Math.max(0,leftCapacity-dockMediaWidth-mediaGap)/workspaces.targetPitch)*workspaces.targetPitch)
+    readonly property real dockLeftNeed: dockWorkspaceWidth+dockMediaWidth+(dockWorkspaceWidth>0?mediaGap:0)
     readonly property real dockMinimumWidth: dockClockNeed+2*(dockEdgePadding+dockCenterGap)+dockLeftNeed+dockRightNeed
     readonly property bool dockHeaderSupported: dockMinimumWidth<=Math.min(680,maximumDockWidth)&&dockRightNeed<=rightCapacity
     readonly property real dockRestWidth: Math.min(maximumDockWidth,Math.min(680,dockMinimumWidth))
     readonly property real dockRestLeft: dockClockStart-dockCenterGap-dockEdgePadding-dockLeftNeed
     readonly property real dockClockWidth: dockClockNeed
     readonly property real dockStatusWidth: dockRightNeed
-    readonly property real dockActivityWidth: dockActivityNeed
     readonly property real dockWorkspaceX: dockClockStart-dockCenterGap-dockLeftNeed-dockX
     readonly property real dockMediaX: dockClockStart-dockCenterGap-dockMediaWidth-dockX
     readonly property real dockStatusX: dockClockStart+dockClockNeed+dockCenterGap-dockX
@@ -59,18 +80,21 @@ Item {
         targetValue:Math.min(root.maximumDockWidth,Math.max(root.dockRestWidth,...root.dockPanels.map(s=>s.targetWidth)))
         minimumValue:root.dockRestWidth;maximumValue:root.maximumDockWidth;positionTolerance:.02
         readonly property bool shapingPanel:root.dockBody || dockHeightMotion.running
-        frequency:root.dockBody ? Tokens.panelSpringFrequency : shapingPanel ? 4.2 : 4.8
-        dampingRatio:root.dockBody ? Tokens.panelSpringDamping : shapingPanel || Preferences.motion === "gentle" ? 1 : .75
+        frequency:root.dockBody ? Tokens.panelSpringFrequency : shapingPanel ? 4.5 : 4.8
+        dampingRatio:root.dockBody ? Tokens.panelSpringDamping : shapingPanel ? 1 : .92
     }
     FrameSpring {
         id:dockHeightMotion;owner:root
         targetValue:Math.min(root.maximumHeight,Preferences.barHeight+Math.max(center.inlineContext?Preferences.barHeight:0,...root.dockPanels.filter(s=>!s.inlineContext).map(s=>s.targetHeight)))
         minimumValue:Math.min(Preferences.barHeight,root.maximumHeight);maximumValue:root.maximumHeight;positionTolerance:.02
         frequency:root.dockBody ? Tokens.panelDepthFrequency : Tokens.panelSpringFrequency
-        dampingRatio:Tokens.panelSpringDamping
+        dampingRatio:root.dockBody ? Tokens.panelSpringDamping : .94
     }
     readonly property real sharedLift: sharedHover.value
-    FrameSpring {id:sharedHover;owner:root;targetValue:IslandState.pointerInside&&!root.dockBody?Preferences.hoverLift:0;positionTolerance:.01}
+    FrameSpring {id:sharedHover;owner:root;targetValue:IslandState.pointerInside&&!root.dockBody?Preferences.hoverLift:0;positionTolerance:.01;dampingRatio:Tokens.panelSpringDamping}
+    property Item heldHeader: null
+    property bool nativeClockPressed: false
+    FrameSpring {id:headerPress;owner:root;pressFeedback:true;targetValue:(root.heldHeader||root.nativeClockPressed)&&!root.dockBody&&!Tokens.reducedMotion?1:0}
     function project(s,restX,restWidth):var {
         const p=dockProgress;
         const naturalX=s===left?naturalLeftX:s===right?naturalRightX:naturalCenterX;
@@ -92,7 +116,10 @@ Item {
     readonly property bool clockAvailable: dockProgress>0 || center.nearRest
     DockContour {
         z:-1;mergeProgress:root.dockProgress
-        frames:[root.mediaStage,root.clockStage,root.controlStage].map(s=>({x:s.x,y:s.y+s.hoverLift,width:s.width,height:s.height,radius:s.capsule.radius,alpha:s.visible?s.opacity:0}))
+        frames:[root.mediaStage,root.clockStage,root.controlStage].map(s=>({
+            x:s.x+(s.width-s.visualWidth)/2, y:s.y+s.hoverLift+(s.height-s.visualHeight)/2,
+            width:s.visualWidth, height:s.visualHeight, radius:s.capsule.radius, alpha:s.visible?s.opacity:0
+        }))
     }
     readonly property real maximumHeight: Math.max(0,(availableHeight-16)/Preferences.uiScale)
     readonly property string panel: IslandState.state
@@ -107,12 +134,12 @@ Item {
     readonly property var levelStatus: ({kind:clockViewport.levelEvent.kind,value:clockViewport.levelEvent.value,progress:clockViewport.levelAmount})
     readonly property bool agentPulse: AgentWork.pulse && left.mode !== "agent" && center.panel === "idle" && clockViewport.welcomeAmount === 0
     // One progress value drives label travel, aperture width and privacy spacing.
-    property real agentReveal: agentPulse ? 1 : 0
+    property real agentReveal: agentMotion.progress
+    FrameSpring {id:agentMotion;owner:root;targetValue:root.agentPulse?1:0;frequency:4.7;dampingRatio:.84;minimumValue:0;maximumValue:1;positionTolerance:.001}
     property bool agentApertureActive: false
     onAgentPulseChanged: if(agentPulse)agentApertureActive=center.panel==="idle"&&!center.resizing
     onAgentRevealChanged: if(agentReveal===0&&!agentPulse)agentApertureActive=false
     readonly property bool agentWidthHeld: center.panel === "idle" && (agentPulse || agentReveal > 0)
-    Behavior on agentReveal { NumberAnimation { duration:Tokens.reducedMotion?0:Tokens.morphDuration; easing.type:Easing.InOutCubic } }
     readonly property real targetWidth: (left.visible ? left.targetWidth : 0) + center.targetWidth + right.targetWidth + gap * ((left.visible ? 1 : 0) + (right.visible ? 1 : 0))
     readonly property real targetHeight: Math.max(left.targetHeight, center.targetHeight, right.targetHeight)
     readonly property real gap: Preferences.clusterGap
@@ -184,10 +211,22 @@ Item {
         onExited:{holding=false;IslandDrop.endDrag(fileDrop);}
         onDropped:drop=>{completing=true;if(IslandDrop.accept(drop.urls))drop.accept(Qt.CopyAction);else drop.accepted=false;holding=false;IslandDrop.endDrag(fileDrop);Qt.callLater(()=>completing=false);}
     }
+    FrameSpring {
+        id: mediaPresence
+        owner: root
+        targetValue: left.expanded || left.contentVisible || left.wanted ? 1 : 0
+        frequency: 5
+        dampingRatio: Tokens.panelSpringDamping
+        minimumValue: 0
+        positionTolerance: .001
+    }
     Stage {
         id: left
         externalDecoration:true
         sharedHoverLift:root.sharedLift
+        sharedPressure:headerPress.value
+        compactFloor:Preferences.barHeight
+        shortcut:mode==="media"&&Media.hasSession?"media":""
         maximumWidth: root.compactDisclosure&&expanded?root.maximumDockWidth:root.leftSafetyWidth
         maximumHeight: root.maximumHeight
         x: root.projectedX(root.naturalLeftX)
@@ -209,10 +248,11 @@ Item {
                 else if(left.hadSession)sessionGrace.restart();
             }
         }
-        opacity: expanded||contentVisible ? 1 : wanted ? (mode==="media"&&((!dockMediaAvailable&&!agentAvailable)||!root.dockMediaFits)?1-root.dockProgress:1) : 0
+        readonly property real presence: mediaPresence.progress
+        appearanceScale: 1 - .26 * (1 - mediaPresence.value) * (1 - dockProgress)
+        opacity: presence * (!expanded && !contentVisible && mode==="media" && ((!dockMediaAvailable&&!agentAvailable)||!root.dockMediaFits) ? 1-root.dockProgress : 1)
         visible: wanted || opacity > 0
         enabled: wanted
-        Behavior on opacity { NumberAnimation { duration: Tokens.reducedMotion ? 0 : 180; easing.type: Easing.InOutCubic } }
         panel: IslandState.owner === "media" ? root.panel : "idle"
         readonly property real textBudget: Math.max(0, Math.min(440, root.naturalCenterX - root.gap - 16))
         readonly property bool titleRevealed:!LiveMedia.compactTitle||(IslandState.pointerInside&&IslandState.hoverStage==="media")
@@ -224,21 +264,39 @@ Item {
         // would squeeze the artwork during the next appearance.
         targetWidth: Math.min(root.compactDisclosure&&expanded?root.maximumDockWidth:root.leftBudget,expanded ? IslandState.sizes[panel][0] : restingWidth)
         targetHeight: expanded ? Math.min(root.maximumHeight,IslandState.sizes[panel][1]) : Preferences.barHeight
-        Art {anchors.right:parent.right;anchors.rightMargin:(Math.min(Preferences.barHeight,parent.width)-23)/2;anchors.verticalCenter:parent.verticalCenter;width:23;height:23;source:Media.artUrl;radius:width/2;compact:true;opacity:left.dockMediaAvailable&&root.dockMediaFits?1:1-root.dockProgress;visible:left.mode==="media"}
+        Item {
+            id: album
+            anchors.right:parent.right;anchors.rightMargin:(Math.min(Preferences.barHeight,parent.width)-width)/2
+            anchors.verticalCenter:parent.verticalCenter;width:23;height:23
+            opacity:left.dockMediaAvailable&&root.dockMediaFits?1:1-root.dockProgress
+            visible:left.mode==="media"
+            readonly property real pull:root.heldHeader?.trackPull ?? left.trackPull
+            readonly property real cue:Tokens.smoothStep((Math.abs(pull)-.3)/.7)
+            Art {
+                anchors.fill:parent;source:Media.artUrl;radius:width/2;compact:true
+                opacity:1-album.cue
+                transform:Translate {x:Tokens.reducedMotion?0:album.pull*6}
+            }
+            Icon {
+                objectName:"trackCue";anchors.centerIn:parent;size:18
+                icon:album.pull<0?"skip_next":"skip_previous"
+                opacity:album.cue;visible:opacity>0
+            }
+        }
         Item {
             x: 6; anchors.verticalCenter: parent.verticalCenter; width: 23; height: 23
             opacity:left.mode==="agent"?1:root.dockProgress
             visible: left.mode === "agent" || (root.dockProgress>0&&!left.dockMediaAvailable&&left.agentAvailable)
             AgentGlyph { anchors.centerIn: parent; kind: AgentWork.needsAttention ? "waiting" : AgentWork.kind }
         }
-        RollingText { x:32; width:parent.width-40; height:parent.height; visible:left.mode==="agent"; text:left.agentText; font:agentMeasure.font; horizontalAlignment:Text.AlignLeft;verticalAlignment:Text.AlignVCenter }
-        Item {x:12;width:parent.width-Preferences.barHeight-20;height:parent.height;clip:true;opacity:1-root.dockProgress;visible:left.mode==="media"&&LiveMedia.expanded
+        RollingText { x:32; width:Math.max(0,parent.width-40); height:parent.height; visible:left.mode==="agent"; text:left.agentText; font:agentMeasure.font; horizontalAlignment:Text.AlignLeft;verticalAlignment:Text.AlignVCenter }
+        Item {x:12;width:Math.max(0,parent.width-Preferences.barHeight-20);height:parent.height;clip:true;opacity:(1-root.dockProgress)*Tokens.smoothStep(width/32);visible:left.mode==="media"&&LiveMedia.expanded
             Row {id:levels;anchors.left:parent.left;anchors.verticalCenter:parent.verticalCenter;spacing:2;visible:Preferences.mediaVisualizer
-                Repeater {model:6;Rectangle {required property int index;width:3;height:Math.max(3,LiveMedia.bars[index]*18);radius:1.5;anchors.verticalCenter:parent.verticalCenter;color:Theme.accent;Behavior on height {NumberAnimation {duration:65;easing.type:Easing.OutQuad}}}}
+                Repeater {model:6;Rectangle {required property int index;width:3;height:Math.max(3,LiveMedia.bars[index]*18);radius:1.5;anchors.verticalCenter:parent.verticalCenter;color:Theme.accent;Behavior on height {NumberAnimation {duration:Tokens.duration(65);easing.type:Easing.OutQuad}}}}
                 height:20
             }
             RollingText {
-                anchors.left: parent.left; anchors.leftMargin: levels.visible ? 38 : 0
+                anchors.left: parent.left; anchors.leftMargin: levels.visible ? Math.min(38,parent.width) : 0
                 anchors.right: parent.right; height: parent.height
                 visible: Preferences.mediaLyrics && opacity>0; opacity:left.titleRevealed?1:0; Behavior on opacity {NumberAnimation {duration:Tokens.animFast;easing.type:Easing.OutCubic}} marquee: true
                 readingTime: LiveMedia.lineRemaining
@@ -256,6 +314,10 @@ Item {
         id: center
         externalDecoration:true
         sharedHoverLift:root.sharedLift
+        sharedPressure:headerPress.value
+        compactFloor:Preferences.collapsedWidth
+        shortcut:root.agentPulse?"":"clock"
+        proxyPressed:root.nativeClockPressed
         maximumWidth: root.bounded(Infinity)
         maximumHeight: root.maximumHeight
         readonly property bool privacySpace: Preferences.privacyRadar && !!Audio.indicatorKind && panel === "idle"
@@ -290,10 +352,21 @@ Item {
         width:4;height:4;radius:2;color:Theme.yellow
         visible:AgentWork.needsAttention&&left.mode!=="agent"&&!root.agentWidthHeld&&center.panel==="idle"
     }
+    FrameSpring {
+        id: activityMotion
+        owner: root
+        targetValue: Activities.active ? 1 : 0
+        frequency: 5.4
+        dampingRatio: Tokens.panelSpringDamping
+        positionTolerance: .001
+    }
     Stage {
         id: right
         externalDecoration:true
         sharedHoverLift:root.sharedLift
+        sharedPressure:headerPress.value
+        compactFloor:Preferences.barHeight
+        shortcut:"sound"
         maximumWidth: root.compactDisclosure&&expanded?root.maximumDockWidth:root.rightSafetyWidth
         maximumHeight: root.maximumHeight
         x: root.projectedX(root.naturalRightX)
@@ -302,6 +375,7 @@ Item {
         panel: IslandState.owner === "controls" && !["recording","focusstatus"].includes(root.panel) ? (root.panel==="context"?"context":"quicksettings") : "idle"
         restingWidth: Activities.active ? Activities.width : Preferences.barHeight
         restingContentInteractive: Activities.active
+        readonly property real statusOffset:(Activities.active?activity.width:root.dockActivityWidth*dockProgress)+root.activityGap*dockProgress
         targetWidth: !visible ? 0 : Math.min(root.compactDisclosure&&expanded?root.maximumDockWidth:root.rightBudget,expanded ? (IslandState.sizes[panel==="quicksettings"?root.panel:panel]?.[0]??Preferences.controlsWidth) : restingWidth)
         targetHeight: expanded ? Math.min(root.maximumHeight,IslandState.sizes[panel==="quicksettings"?root.panel:panel][1]) : Preferences.barHeight
         ActivityStatus {
@@ -309,14 +383,19 @@ Item {
             width:Math.min(parent.width,Activities.width+(root.dockActivityWidth-Activities.width)*root.dockProgress)
             height:Preferences.barHeight
             visible:Activities.active&&width>0;enabled:visible
+            opacity:Tokens.smoothStep((activityMotion.progress-.2)/.8)
+            scale:.88+.12*activityMotion.value
+            transformOrigin:Item.Left
             dockProgress:root.dockProgress
             condensed:root.compactDisclosure&&root.dockProgress>0
         }
         StatusOrb {
             id:status;objectName:"systemStatus"
-            x:Activities.active?activity.width+root.dockMediaGap*root.dockProgress:(1-root.dockProgress)*Math.max(0,(parent.width-width)/2)
+            x:(1-root.dockProgress)*Math.max(0,(Preferences.barHeight-width)/2)+root.controlStage.statusOffset*root.dockProgress
             y:(parent.height-height)/2;dockProgress:root.dockProgress
-            opacity:root.compactDisclosure?1-root.dockProgress:Activities.active?root.dockProgress:1;visible:opacity>0
+            opacity:(1-root.dockProgress)*(1-activityMotion.progress)+(root.compactDisclosure?0:root.dockProgress)
+            scale:1-.18*activityMotion.value*(1-root.dockProgress)
+            visible:opacity>0
         }
         onActivated: {
             if (panel === "context" && Context.kind === "audiooutput") {
@@ -328,7 +407,7 @@ Item {
     WorkspaceMarks {
         id:workspaces;monitor:root.monitor
         parent:center.capsule.contentItem
-        x:(left.visible&&left.opacity>.01?left.presentation.restSceneX-(left.presentation.restWidth>0?root.dockMediaGap:0)-root.dockWorkspaceWidth:root.dockX+root.dockWorkspaceX)-center.x;y:0;width:root.dockWorkspaceWidth;height:Preferences.barHeight
+        x:(left.visible&&left.opacity>.01?left.presentation.restSceneX-root.mediaGap-root.dockWorkspaceWidth:root.dockX+root.dockWorkspaceX)-center.x;y:0;width:root.dockWorkspaceWidth;height:Preferences.barHeight
         opacity:root.dockProgress;visible:opacity>0;enabled:opacity>.7
     }
     Item {
@@ -354,9 +433,9 @@ Item {
             objectName:modelData.role+"DockHit"
             readonly property bool clockRole:modelData.role==="clock"
             readonly property bool statusRole:modelData.role==="controls"
-            x:clockRole?root.clockHitRegion.x:modelData.stage.presentation.restSceneX+(statusRole&&Activities.active?activity.width+root.dockMediaGap*root.dockProgress:0)
+            x:clockRole?root.clockHitRegion.x:modelData.stage.presentation.restSceneX+(statusRole?modelData.stage.statusOffset:0)
             y:modelData.stage.hoverLift
-            width:clockRole?root.clockHitRegion.width:statusRole?Math.max(0,Math.min(status.width,modelData.stage.presentation.restWidth-(Activities.active?activity.width+root.dockMediaGap*root.dockProgress:0))):modelData.stage.presentation.restWidth
+            width:clockRole?root.clockHitRegion.width:statusRole?Math.max(0,Math.min(status.width,modelData.stage.presentation.restWidth-modelData.stage.statusOffset)):modelData.stage.presentation.restWidth
             height:Preferences.barHeight
             visible:root.dockProgress>0&&modelData.stage.visible&&modelData.stage.opacity>.05&&(!statusRole||!root.compactDisclosure)
             enabled:visible
@@ -368,7 +447,15 @@ Item {
             Keys.onSpacePressed:modelData.stage.activated(width/2)
             HoverHandler {blocking:false;onHoveredChanged:IslandState.hover(modelData.role,hovered)}
             Rectangle {anchors.fill:parent;radius:height/2;color:"transparent";border.width:parent.activeFocus?1:0;border.color:Theme.accent}
-            MouseArea {anchors.fill:parent;acceptedButtons:Qt.LeftButton;cursorShape:Qt.PointingHandCursor;onClicked:modelData.stage.activated(parent.width/2)}
+            PillInput {
+                anchors.fill:parent
+                shortcut:modelData.stage.panel==="idle"?modelData.stage.shortcut:""
+                onPressedChanged: {
+                    if (pressed) root.heldHeader = this;
+                    else if (root.heldHeader === this) root.heldHeader = null;
+                }
+                onTapped:modelData.stage.activated(parent.width/2)
+            }
         }
     }
     Item {id:tray;visible:false;width:0;height:0;x:right.x+right.width;y:0}

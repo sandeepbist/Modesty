@@ -1,5 +1,6 @@
 // T3 keeps its environment default and per-thread selections independently.
 import { randomUUID } from 'node:crypto';
+import { setTimeout as wait } from 'node:timers/promises';
 
 export const list = value => Array.isArray(value) ? value : [];
 export const timestamp = value => {
@@ -153,6 +154,17 @@ export async function switchThread(thread, target, call) {
   }
 }
 
+// A successful write may reach the read snapshot a frame later. Never replay it.
+export async function confirmChange(read, confirmed) {
+  let value = await read();
+  for (const delay of [75, 200, 400]) {
+    if (confirmed(value)) break;
+    await wait(delay);
+    value = await read();
+  }
+  return value;
+}
+
 export async function switchWholeAccount(config, snapshot, targetId, pending, call, shell, selectedId) {
   const target = codexProviders(config).find(provider => provider.instanceId === targetId);
   const problem = accountReason(target);
@@ -167,7 +179,7 @@ export async function switchWholeAccount(config, snapshot, targetId, pending, ca
     } catch {
       // Verify the default before touching any thread, including on acknowledgement loss.
     }
-    config = await call('server.getConfig');
+    config = await confirmChange(() => call('server.getConfig'), c => c.settings?.defaultModelSelection?.instanceId === targetId);
     if (config.settings?.defaultModelSelection?.instanceId !== targetId) {
       return { config, snapshot, pending: null, error: 'T3 Code did not confirm the new default account.' };
     }
@@ -183,9 +195,12 @@ export async function switchWholeAccount(config, snapshot, targetId, pending, ca
     await Promise.all(batch.map(thread => switchThread(thread, target, call)));
     attempted += batch.length;
   }
-  if (attempted) snapshot = await shell(true);
-  const byId = new Map(list(snapshot.threads).map(thread => [thread.id, thread]));
   const attemptedThreads = ready.slice(0, attempted);
+  if (attempted) snapshot = await confirmChange(() => shell(true), current => {
+    const moved = new Set(list(current.threads).filter(t => t.providerInstanceId === targetId).map(t => t.id));
+    return attemptedThreads.every(thread => moved.has(thread.id));
+  });
+  const byId = new Map(list(snapshot.threads).map(thread => [thread.id, thread]));
   const moved = attemptedThreads.filter(thread => byId.get(thread.id)?.providerInstanceId === targetId).length;
   const blocked = attemptedThreads.filter(thread => {
     const current = byId.get(thread.id);

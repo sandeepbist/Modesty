@@ -103,25 +103,25 @@ Item {
     }
     ParallelAnimation {
         id:entrance
-        NumberAnimation {target:root;property:"lift";to:0;duration:1000;easing.type:Easing.InOutCubic}
+        NumberAnimation {target:root;property:"lift";to:0;duration:Tokens.duration(1000);easing.type:Easing.InOutCubic}
         SequentialAnimation {
-            PauseAnimation {duration:650}
-            NumberAnimation {target:root;property:"revealHeight";to:root.size;duration:400;easing.type:Easing.OutQuint}
+            PauseAnimation {duration:Tokens.duration(650)}
+            NumberAnimation {target:root;property:"revealHeight";to:root.size;duration:Tokens.duration(400);easing.type:Easing.OutQuint}
         }
     }
     ParallelAnimation {
         id:departure
-        NumberAnimation {target:root;property:"revealHeight";to:root.size*.7;duration:90;easing.type:Easing.InOutCubic}
+        NumberAnimation {target:root;property:"revealHeight";to:root.size*.7;duration:Tokens.duration(90);easing.type:Easing.InOutCubic}
         SequentialAnimation {
-            PauseAnimation {duration:70}
-            NumberAnimation {target:root;property:"lift";to:root.size*.74;duration:290;easing.type:Easing.InCubic}
+            PauseAnimation {duration:Tokens.duration(70)}
+            NumberAnimation {target:root;property:"lift";to:root.size*.74;duration:Tokens.duration(290);easing.type:Easing.InCubic}
         }
         onFinished:{root.exposure=0;root.settle=1;root.departed();}
     }
     SequentialAnimation {
         id:touchMotion
-        NumberAnimation {target:root;property:"lift";to:-3;duration:150;easing.type:Easing.OutCubic}
-        NumberAnimation {target:root;property:"lift";to:0;duration:420;easing.type:Easing.OutQuint}
+        NumberAnimation {target:root;property:"lift";to:-3;duration:Tokens.duration(150);easing.type:Easing.OutCubic}
+        NumberAnimation {target:root;property:"lift";to:0;duration:Tokens.duration(420);easing.type:Easing.OutQuint}
     }
     Item {
         width:root.size;height:root.portrait?root.size:root.revealHeight
@@ -132,7 +132,7 @@ Item {
         portrait:root.portrait;richAnimations:!root.portrait;ambientEnabled:false
         holdGesture:root.arriving||root.departing
         mood:root.baseMood;animate:root.animate;look:root.look
-        Behavior on look {NumberAnimation {duration:Tokens.reducedMotion?0:220;easing.type:Easing.OutQuint}}
+        Behavior on look {NumberAnimation {duration:Tokens.duration(220);easing.type:Easing.OutQuint}}
         onGestureFinished:name=>{if(name==="arrival"&&root.shown&&!root.working&&!root.typingActive&&!reaction.name)play("acknowledge");}
         }
     }

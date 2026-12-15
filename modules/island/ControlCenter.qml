@@ -8,7 +8,17 @@ import qs.services
 import qs.theme
 Item {
     id:root
-    readonly property string detail: ["wifi","bluetooth","display","sound","notifhistory","recorder","focus","performance"].includes(IslandState.state)?IslandState.state:""
+    readonly property var details: ["wifi","bluetooth","display","sound","notifhistory","recorder","focus","performance"]
+    property string detail: ""
+    function syncDetail(): void {
+        const state = IslandState.state;
+        if (details.includes(state)) detail = state;
+        // Keep the outgoing sheet until its parent has faded out.
+        else if (state === "quicksettings" || !visible || parent?.selected === undefined) detail = "";
+    }
+    Component.onCompleted: syncDetail()
+    onVisibleChanged: syncDetail()
+    Connections {target:IslandState;function onStateChanged(){root.syncDetail();}}
     readonly property real apertureHeight:root.parent?.bodyApertureHeight??root.parent?.parent?.height??height+Preferences.innerPadding*2
     readonly property real apertureWidth:root.parent?.bodyApertureWidth??root.parent?.parent?.width??width+Preferences.innerPadding*2
     readonly property real bodyHeight:Math.max(0,Math.min(height,(root.parent?.maximumBodyHeight??Infinity)-Preferences.innerPadding*2))
@@ -21,13 +31,14 @@ Item {
     readonly property real ongoingHeight:missingActivities.length?44:0
     readonly property real overviewHeight:gridHeight+(ControlLayout.footerShown?48:0)
     readonly property bool modal:!!detail||sheet.opacity>.01
-    readonly property bool outgoingDetailVisible: {
-        if(!detail)return false;
-        for(let i=0;i<detailPanes.count;i++) {
-            const pane=detailPanes.itemAt(i);
-            if(pane&&!pane.selected&&pane.opacity>.01)return true;
-        }
-        return false;
+    FrameSpring {
+        id: sheetMotion
+        owner: root
+        targetValue: root.detail ? 1 : 0
+        frequency: 5.1
+        dampingRatio: Tokens.panelSpringDamping
+        minimumValue: 0
+        positionTolerance: .001
     }
     function diagnostics(): var {
         const panes=[];
@@ -53,7 +64,7 @@ Item {
         if(![Qt.Key_Home,Qt.Key_End,Qt.Key_PageUp,Qt.Key_PageDown].includes(event.key))return;
         let viewport=overview;
         if(detail) {
-            const selected=detailPanes.itemAt(["wifi","bluetooth","display","sound","notifhistory","recorder","focus","performance"].indexOf(detail));
+            const selected=detailPanes.itemAt(details.indexOf(detail));
             function find(item) {if(item instanceof Flickable&&item.contentHeight>item.height)return item;for(const child of item?.children||[]){const result=find(child);if(result)return result;}return null;}
             viewport=find(selected?.item)||detailViewport;
         }
@@ -85,18 +96,18 @@ Item {
     Flickable {
         id:overview;objectName:"controlOverview"
         y:root.ongoingHeight
-        width:parent.width;height:Math.max(0,Math.min(root.bodyHeight-root.ongoingHeight,root.detail?root.detailFrame.top-root.ongoingHeight:root.overviewHeight));clip:true
+        width:parent.width;clip:true
+        readonly property real fullHeight: Math.min(root.bodyHeight-root.ongoingHeight,root.overviewHeight)
+        height: Math.max(0,fullHeight+(root.detailFrame.top-root.ongoingHeight-fullHeight)*sheetMotion.progress)
         contentWidth:root.gridWidth;contentHeight:root.overviewHeight
         boundsBehavior:Flickable.StopAtBounds
         activeFocusOnTab:!root.modal
         interactive:!root.modal
         ScrollBar.horizontal:ScrollBar {policy:ScrollBar.AsNeeded}
         ScrollBar.vertical:ScrollBar {policy:ScrollBar.AsNeeded}
-        Behavior on height {enabled:!Tokens.reducedMotion;SmoothedAnimation {velocity:-1;duration:Tokens.morphDuration;reversingMode:SmoothedAnimation.Immediate}}
         Item {
             id:tiles;width:root.gridWidth;height:root.gridHeight
-            opacity:root.detail?0.25:1;enabled:!root.modal
-            Behavior on opacity { NumberAnimation {duration:Tokens.animMedium;easing.type:Easing.OutCubic} }
+            opacity:1-.75*sheetMotion.progress;enabled:!root.modal
             Repeater { model:Object.keys(ControlLayout.shapes)
                 Item {
                     id:tile
@@ -195,13 +206,13 @@ Item {
     // only the settled inner content is replaced, so cards never stack or snap.
     RectangularShadow {z:2;x:sheet.x;y:sheet.y;width:sheet.width;height:sheet.height;radius:sheet.radius;blur:22;offset.y:5;color:"#65000000";opacity:sheet.opacity;visible:Preferences.shadows&&sheet.visible}
     ClippingRectangle {
-        id:sheet;objectName:"controlDetailSheet";z:3;x:root.detailFrame.inset;y:root.detailFrame.top
+        id:sheet;objectName:"controlDetailSheet";z:3;x:root.detailFrame.inset
+        y:root.detailFrame.top+18*(1-sheetMotion.value)
         width:Math.max(0,Math.min(root.width,root.apertureWidth-Preferences.innerPadding*2)-2*root.detailFrame.inset)
-        height:Math.max(0,root.apertureHeight-Preferences.innerPadding*2-root.detailFrame.top-root.detailFrame.inset)
+        height:Math.max(0,root.apertureHeight-Preferences.innerPadding*2-y-root.detailFrame.inset)
         radius:Math.max(0,Math.min(Preferences.expandedRadius-Preferences.innerPadding-root.detailFrame.inset,width/2,height/2))
         color:Theme.surfaceSolid;border.width:1;border.color:Theme.withAlpha(Theme.text,.07);contentInsideBorder:false;antialiasing:true
-        opacity:root.detail?1:0;visible:opacity>0
-        Behavior on opacity {NumberAnimation {duration:Tokens.animFast;easing.type:Easing.InOutQuad}}
+        opacity:sheetMotion.progress;visible:opacity>0
         SurfaceLighting {anchors.fill:parent;radius:sheet.radius;active:!!root.detail;interactive:true}
         MouseArea {anchors.fill:parent;acceptedButtons:Qt.AllButtons;onWheel:event=>event.accepted=true}
         Flickable {
@@ -214,7 +225,7 @@ Item {
             ScrollBar.vertical:ScrollBar {policy:ScrollBar.AsNeeded}
         Repeater {
             id:detailPanes
-            model:["wifi","bluetooth","display","sound","notifhistory","recorder","focus","performance"]
+            model:root.details
             delegate:Loader {
                 id:loader;required property string modelData
                 readonly property bool selected:root.detail===modelData
@@ -226,15 +237,22 @@ Item {
                 Connections {target:IslandState;function onSizesChanged(){Qt.callLater(loader.settle);}}
                 readonly property real fittedHeight: Math.min(height, detailViewport.height)
                 readonly property bool fitsWidth: sheet.width + .5 >= detailViewport.width + 2 * root.detailFrame.padding
-                readonly property bool revealReady: selected && status === Loader.Ready && !root.outgoingDetailVisible
-                    && fitsWidth && sheet.height >= fittedHeight * .55 + 2 * root.detailFrame.padding
+                readonly property bool revealReady: selected && status === Loader.Ready
+                    && sheet.width >= detailViewport.width * .75 && sheet.height >= fittedHeight * .45 + 2 * root.detailFrame.padding
                 onRevealReadyChanged:if(revealReady)revealed=true
                 width:detailViewport.contentWidth;height:Math.max(0,Math.min(heldHeight,detailViewport.height),["focus","recorder"].includes(modelData)?item?.implicitHeight??0:0)
-                opacity:selected&&(revealed||revealReady)?1:0
+                FrameSpring {
+                    id: detailMotion
+                    owner: root
+                    targetValue: loader.selected && (loader.revealed || loader.revealReady) ? 1 : 0
+                    frequency: 6
+                    minimumValue: 0
+                    positionTolerance: .001
+                }
+                opacity:detailMotion.progress
                 visible:opacity>0
                 enabled: selected && opacity > .7 && fitsWidth && sheet.height >= fittedHeight * .9 + 2 * root.detailFrame.padding
-                transform:Translate {y:4*(1-loader.opacity)}
-                Behavior on opacity {NumberAnimation {duration:loader.selected?Tokens.animFast:Tokens.reducedMotion?0:Math.round(100/Preferences.motionSpeed);easing.type:Easing.InOutQuad}}
+                transform:Translate {y:10*(1-detailMotion.value)}
                 active:selected||opacity>0;asynchronous:true
                 source:({performance:"PerformanceMenu.qml",focus:"FocusMenu.qml",recorder:"RecorderMenu.qml",wifi:"WifiMenu.qml",bluetooth:"BluetoothMenu.qml",display:"DisplayMenu.qml",sound:"SoundMenu.qml",notifhistory:"NotifHistory.qml"})[modelData]
                 onLoaded:{Qt.callLater(measure);Qt.callLater(settle);}

@@ -156,7 +156,6 @@ FocusScope {
                             owner: button
                             targetValue: root.pressTarget === button.index ? .95 : 1
                             pressFeedback: true
-                            positionTolerance: .0002
                         }
                         Accessible.name: text
                         Accessible.description: modelData.destructive ? "Hold Space, Return, or pointer for 900 milliseconds to " + text.toLowerCase() + ". Release to cancel." : text

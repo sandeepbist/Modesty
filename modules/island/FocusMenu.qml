@@ -12,7 +12,7 @@ ColumnLayout {
         PanelText {Layout.fillWidth:true;horizontalAlignment:Text.AlignHCenter;visible:FocusTimer.active;text:FocusTimer.active?FocusTimer.label+(FocusTimer.phase==="paused"?" · Paused":FocusTimer.phase==="finished"?" complete":""):"";font.pixelSize:Tokens.textSize(12);color:Theme.subtext}
         RollingText {Layout.fillWidth:true;Layout.preferredHeight:56;slideDigits:true;text:FocusTimer.active?FocusTimer.timeText:String(root.minutes).padStart(2,"0")+":00";font.family:Tokens.clockFont;font.pixelSize:42;font.weight:Font.Medium;font.features:({tnum:1});horizontalAlignment:Text.AlignHCenter;verticalAlignment:Text.AlignVCenter}
         Rectangle {visible:FocusTimer.active;Layout.fillWidth:true;Layout.preferredHeight:3;radius:2;color:Theme.withAlpha(Theme.text,.09)
-            Rectangle {width:parent.width*(FocusTimer.active?FocusTimer.progress:0);height:parent.height;radius:2;color:Theme.accent;Behavior on width {NumberAnimation {duration:Tokens.reducedMotion?0:240;easing.type:Easing.OutCubic}}}
+            Rectangle {width:parent.width*(FocusTimer.active?FocusTimer.progress:0);height:parent.height;radius:2;color:Theme.accent;Behavior on width {NumberAnimation {duration:Tokens.animMedium;easing.type:Easing.OutCubic}}}
         }
     }
     RowLayout {visible:!FocusTimer.active;Layout.fillWidth:true;spacing:8

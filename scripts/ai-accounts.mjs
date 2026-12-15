@@ -7,10 +7,10 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual, promisify } from 'node:util';
-import { readCodexProviders } from './ai-account-codex.mjs';
+import { cliAccountId, cliLauncherInstalled, readCodexProviders, selectCliAccount } from './ai-account-codex.mjs';
 import { addAccount } from './ai-account-login.mjs';
 import {
-  activeThread, autopilotDecision, chatGptEmail, codexProviders, compatibilityReason, globalReason, isBusy, list,
+  activeThread, autopilotDecision, chatGptEmail, codexProviders, compatibilityReason, confirmChange, globalReason, isBusy, list,
   quotaResumeRun, selectable, switchReason, switchThread, switchWholeAccount, threadRecency, timestamp,
 } from './ai-account-routing.mjs';
 
@@ -76,7 +76,7 @@ export function projectDashboard(config, snapshot, selectedId, now = Date.now() 
       const stale = windows.length && (limits.unavailable || updatedAt === null || now - updatedAt > 600 ||
         windows.some(w => w.resetsAt !== null && w.resetsAt <= now));
       const status = signedOut ? 'signed-out' : stale ? 'stale' : windows.length ? 'ready' : 'unavailable';
-      const selectReason = globalReason(p, activeAccountId);
+      const selectReason = globalReason(p, '');
       const threadSwitchReasons = Object.fromEntries(visibleThreads.map(t =>
         [t.id, compatibilityReason(t, byId.get(t.providerInstanceId), p, config.settings)]));
       return { id: p.instanceId, label: name(p.displayName, 'Codex'), email: name(p.auth?.email),
@@ -171,7 +171,7 @@ function rpc(socket) {
   };
 }
 
-export async function syncDashboard(action, selectedId, accountId, call, shell, options = {}) {
+export async function syncDashboard(action, selectedId, accountId, call, shell, options = {}, selectCli) {
   const autopilot = options.autopilot === true;
   const threshold = Number.isInteger(options.threshold) && options.threshold >= 1 && options.threshold <= 100
     ? options.threshold : 90;
@@ -209,7 +209,8 @@ export async function syncDashboard(action, selectedId, accountId, call, shell, 
       }
     } else if (!error) {
       await switchThread(thread, target, call);
-      snapshot = await shell(needsFullSnapshot);
+      snapshot = await confirmChange(() => shell(needsFullSnapshot),
+        current => list(current.threads).some(t => t.id === thread.id && t.providerInstanceId === target.instanceId));
       const updated = list(snapshot.threads).find(t => t.id === thread.id);
       if (updated?.providerInstanceId === target.instanceId) {
         notice = `Thread switched to ${name(target.displayName, 'the selected account')}.`;
@@ -237,6 +238,10 @@ export async function syncDashboard(action, selectedId, accountId, call, shell, 
     error = result.error || error;
     notice = result.notice || notice;
     warning = result.warning || '';
+    if (selectCli && !error && !continuing && config.settings?.defaultModelSelection?.instanceId === targetId) {
+      try { await selectCli(targetId, config); }
+      catch { warning = [warning, 'T3 switched. Select again to retry the terminal switch.'].filter(Boolean).join(' · '); }
+    }
     decision = currentDecision();
   }
   const dashboard = projectDashboard(config, snapshot, selectedId);
@@ -254,11 +259,17 @@ async function withT3(base, scopes, work) {
   }
 }
 
-function withCodexQuotas(base, call, onReading) {
+function withCodexQuotas(base, call, onReading, reuseFresh = false) {
   let readings;
   return async (method, payload) => {
     const config = await call(method, payload);
     if (method !== 'server.getConfig') return config;
+    if (reuseFresh && codexProviders(config).every(p => {
+      const limits = p.usageLimits;
+      return !p.enabled || limits?.needsUsageAccess || p.auth?.subscriptionSharing ||
+        (!limits?.unavailable && timestamp(limits?.checkedAt) > Date.now() / 1000 - 300 &&
+          limits.windows?.length && limits.windows.every(w => !w.resetsAt || Date.parse(w.resetsAt) > Date.now()));
+    })) return config;
     readings ??= readCodexProviders(base, config, onReading).then(({ providers }) =>
       new Map(providers.map(provider => [provider.instanceId, provider])));
     const byId = await readings;
@@ -272,7 +283,7 @@ function withCodexQuotas(base, call, onReading) {
   };
 }
 
-async function run(action, selectedId, accountId, options, base) {
+async function run(action, selectedId, accountId, options, base, cliLinked) {
   if (action === 'add') {
     const cancel = new AbortController();
     const stop = () => cancel.abort(new Error('Sign-in cancelled.'));
@@ -294,6 +305,7 @@ async function run(action, selectedId, accountId, options, base) {
       process.off('SIGTERM', stop);
     }
   }
+  const selectCli = cliLinked && !options.applyQueued ? (id, config) => selectCliAccount(base, id, config) : undefined;
   const scopes = [];
   if (['switch', 'switch-global', 'resume', 'tick'].includes(action)) scopes.push('orchestration:operate');
   if (action === 'switch-global' || (action === 'tick' && options.autopilot === true)) scopes.push('settings:write');
@@ -306,12 +318,18 @@ async function run(action, selectedId, accountId, options, base) {
   try {
     return await withT3(base, scopes, async (call, shell) => {
       let standalone = false;
-      const dashboard = await syncDashboard(action, selectedId, accountId, withCodexQuotas(base, call, onReading),
-        refreshing ? full => shell(full).catch(() => { standalone = true; return { threads: [] }; }) : shell, options);
+      // A manual switch needs provider readiness, not a network quota check for every login.
+      const readQuotas = refreshing || (action === 'tick' && options.autopilot);
+      const dashboard = await syncDashboard(action, selectedId, accountId,
+        readQuotas ? withCodexQuotas(base, call, onReading, action === 'status') : call,
+        refreshing ? full => shell(full).catch(() => { standalone = true; return { threads: [] }; }) : shell, options, selectCli);
       return standalone ? { ...dashboard, standalone: true } : dashboard;
     });
   } catch (error) {
-    if (action === 'switch-global' && accountId && error.code === 'T3_OFFLINE') return { waitingForT3: true };
+    if (action === 'switch-global' && accountId && error.code === 'T3_OFFLINE') {
+      await selectCli?.(accountId);
+      return { waitingForT3: true };
+    }
     if (!refreshing) throw error;
     const dashboard = projectDashboard(await readCodexProviders(base, undefined, onReading), { threads: [] }, '');
     const warning = dashboard.accounts.every(account => account.status === 'unavailable')
@@ -322,13 +340,18 @@ async function run(action, selectedId, accountId, options, base) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const [action, threadId = '', accountId = '', state = '{}'] = process.argv.slice(2);
+  let cliLinked = false;
+  const selectedCliAccount = () => cliLinked ? cliAccountId() : '';
   try {
     if (!['status', 'refresh', 'switch', 'switch-global', 'resume', 'tick', 'add'].includes(action)) throw new Error('Unknown account action.');
     const base = resolve(process.env.T3CODE_HOME || join(homedir(), '.t3'));
-    console.log(JSON.stringify(await run(action, threadId, accountId, JSON.parse(state), base)));
+    const options = JSON.parse(state);
+    cliLinked = await cliLauncherInstalled(action === 'switch-global' && !!accountId && !options.applyQueued);
+    const result = await run(action, threadId, accountId, options, base, cliLinked);
+    console.log(JSON.stringify({ ...result, cliAccountId: await selectedCliAccount() }));
   } catch (error) {
     const message = error.name === 'TimeoutError' && action === 'add' ? 'Sign-in timed out. Use Add account to try again.'
       : error instanceof TypeError || error.name === 'TimeoutError' ? 'The local T3 Code server did not respond.' : error.message;
-    console.log(JSON.stringify({ error: message }));
+    console.log(JSON.stringify({ error: message, cliAccountId: await selectedCliAccount() }));
   }
 }

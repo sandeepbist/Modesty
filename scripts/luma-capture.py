@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build, verify, and opt in to private Luma capture on the supported Hyprland build."""
+"""Build, verify, and opt in to private Luma capture on supported Hyprland builds."""
 import argparse
 import hashlib
 import json
@@ -13,7 +13,10 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT/'plugins/luma-capture/plugin.cpp'
-SUPPORTED_BUILD = 'c26dbf9337998ba9afcfe84050e36969bb787598'
+SUPPORTED_BUILDS = (
+    'c26dbf9337998ba9afcfe84050e36969bb787598',
+    'e537b2fce29e4bac191e73fd3c77ec3de80b7ffe',
+)
 ANCHOR = 'local fn   = require("utils.functions")'
 
 
@@ -23,8 +26,9 @@ def output(command):
 
 def build():
     version = json.loads(output(['hyprctl', 'version', '-j']))
-    if version.get('commit') != SUPPORTED_BUILD:
-        raise RuntimeError('This experimental plugin supports only Hyprland '+SUPPORTED_BUILD)
+    commit = version.get('commit')
+    if commit not in SUPPORTED_BUILDS:
+        raise RuntimeError('Unsupported Hyprland build '+str(commit)+'. Supported builds: '+', '.join(SUPPORTED_BUILDS))
     flags = shlex.split(output(['pkg-config', '--cflags', '--libs', 'hyprland', 'libeis-1.0']))
     compiler = os.environ.get('CXX', 'c++')
     dependencies = [SOURCE, *sorted(SOURCE.parent.glob('*.hpp'))]
@@ -35,7 +39,8 @@ def build():
     if not target.exists():
         with tempfile.TemporaryDirectory(prefix='build-', dir=cache) as temporary:
             result = Path(temporary)/'luma-capture.so'
-            subprocess.run([compiler, '-std=c++23', '-O2', '-fPIC', '-shared', '-fno-access-control', *flags, str(SOURCE), '-o', str(result)], check=True, timeout=120)
+            subprocess.run([compiler, '-std=c++23', '-O2', '-fPIC', '-shared', '-fno-access-control',
+                            f'-DMODESTY_HYPRLAND_BUILD="{commit}"', *flags, str(SOURCE), '-o', str(result)], check=True, timeout=120)
             result.replace(target)
     return target
 
@@ -198,8 +203,9 @@ def main():
     try:
         if args.command == 'status':
             active = loaded()
-            print(json.dumps({'experimental': True, 'supportedBuild': SUPPORTED_BUILD,
-                              'supported': json.loads(output(['hyprctl', 'version', '-j'])).get('commit') == SUPPORTED_BUILD,
+            commit = json.loads(output(['hyprctl', 'version', '-j'])).get('commit')
+            print(json.dumps({'experimental': True, 'supportedBuild': SUPPORTED_BUILDS[0],
+                              'supportedBuilds': SUPPORTED_BUILDS, 'currentBuild': commit, 'supported': commit in SUPPORTED_BUILDS,
                               'enabled': paths()[0].exists(), 'loaded': active,
                               'inputProtocol': 1 if active and input_capability() else 0}))
         elif args.command == 'disable':

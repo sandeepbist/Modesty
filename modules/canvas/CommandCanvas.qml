@@ -21,7 +21,7 @@ PanelWindow {
     implicitWidth: screen?.width ?? 1920
     implicitHeight: screen?.height ?? 1080
     color: "transparent"
-    visible: CanvasState.opened || card.opacity > 0 || travelPhase !== ""
+    visible: CanvasState.presentationAllowed && (CanvasState.opened || !CanvasState.protectedSession && (card.opacity > 0 || travelPhase !== ""))
     exclusionMode:CanvasState.privateSession?ExclusionMode.Ignore:ExclusionMode.Auto
     WlrLayershell.namespace: "modesty-command-canvas"
     WlrLayershell.layer: WlrLayer.Overlay
@@ -30,12 +30,22 @@ PanelWindow {
     mask: Region {
         item: CanvasState.opened && window.privatePresented ? card : null
         radius: surface.radius
-        Region { item: CanvasState.opened && scopeMenu.opened ? scopeMenu.contentItem : null; radius: 10 }
+        Region { item: CanvasState.opened && window.privatePresented && scopeMenu.opened ? scopeMenu.contentItem : null; radius: 10 }
     }
     property bool acquireFocus: false
-    readonly property bool privatePresented:!CanvasState.privateSession||(LumaCapture.generation===CanvasState.identity&&LumaCapture.inputDestination!=="closed")
+    property bool grabReady: false
+    readonly property bool privatePresented:CanvasState.presentationAllowed&&(!CanvasState.privateSession||(LumaCapture.generation===CanvasState.identity&&LumaCapture.inputDestination!=="closed"))
+    // A reversing surface stays mapped. Wait for keyboard focus before grabbing,
+    // then keep the grab through focus loss so outside clicks still dismiss it.
+    Binding {
+        target: window
+        property: "grabReady"
+        when: !CanvasState.opened || card.Window.active
+        value: CanvasState.opened
+        restoreMode: Binding.RestoreNone
+    }
     HyprlandFocusGrab {
-        active: CanvasState.opened&&!CanvasState.privateSession
+        active: CanvasState.opened && window.grabReady && !CanvasState.privateSession
         windows: [window]
         onCleared: { if(!CanvasState.privateSession){window.acquireFocus = false; if(CanvasState.opened)CanvasState.close();} }
     }
@@ -67,11 +77,13 @@ PanelWindow {
     readonly property bool travelling: travelPhase!==""
     readonly property real separationAmount:segment(travelProgress,.03,.2)
     readonly property real orbSize:24*segment(travelProgress,0,.12)
-    readonly property real fallAmount: segment(travelProgress,.08,.66)
-    readonly property real widthAmount: segment(travelProgress,.50,.93)
-    readonly property real heightAmount: segment(travelProgress,.62,.96)
-    readonly property real headerAmount: travelling?segment(travelProgress,.78,.98):1
-    readonly property real contentAmount: travelling?segment(travelProgress,.90,1):1
+    readonly property real fallAmount: segment(travelProgress,.06,.63)
+    readonly property real widthAmount: segment(travelProgress,.41,.80)
+    readonly property real heightAmount: segment(travelProgress,.53,.86)
+    // Sample the rebound on the same reversible path as the drop.
+    readonly property real rebound: segment(travelProgress,.62,.83)-segment(travelProgress,.83,1)
+    readonly property real headerAmount: travelling?segment(travelProgress,.65,.89):1
+    readonly property real contentAmount: travelling?segment(travelProgress,.74,.96):1
 
 
     readonly property string backend: Qt.resolvedUrl("../../scripts/command-canvas.py").toString().replace("file://", "")
@@ -175,14 +187,26 @@ PanelWindow {
         travel.stop();
         const source=originItem&&originAvailable&&originScreenName===screen?.name
             ? originItem.mapToItem(null,originItem.width/2,originItem.height-3) : null;
-        if (!source || !Number.isFinite(source.x) || !Number.isFinite(source.y) || Tokens.reducedMotion || Preferences.searchTravelDuration===0) {
+        if (CanvasState.protectedSession || !source || !Number.isFinite(source.x) || !Number.isFinite(source.y) || Tokens.reducedMotion || Preferences.searchTravelDuration===0) {
             travelPhase="";travelProgress=opening?1:0;return;
         }
         if(opening&&travelProgress<.001){originX=source.x;originY=source.y;}
         travelPhase=opening?"open":"close";
         travel.from=travelProgress;travel.to=opening?1:0;
-        travel.duration=Math.max(1,Math.round(Preferences.searchTravelDuration*Math.abs(travel.to-travel.from)));
+        travel.duration=Math.max(1,Tokens.duration(Preferences.searchTravelDuration*Math.abs(travel.to-travel.from)));
         travel.start();
+    }
+    Connections {
+        target: Tokens
+        function onReducedMotionChanged() {
+            if (!Tokens.reducedMotion) return;
+            if (window.travelling) window.moveDrop(CanvasState.opened);
+            if (scopeMotion.running) {
+                scopeMotion.stop();
+                if (window.pendingScope !== window.scope) window.commitScope(window.pendingScope);
+                window.scopeExposure = 1;
+            }
+        }
     }
 
     function composeResults(): var {
@@ -466,6 +490,7 @@ PanelWindow {
             calcDelay.stop();calculatorWorker.running=false;
             answerDelay.stop();answerRevealDelay.stop();if(!Luma.previewActive)answerWorker.running=false;
             closeCleanup.restart();
+            if(Hints.target&&Hints.target.Window.window===window)Hints.clear();
             scopeMenu.close();window.moveDrop(false);
         }
     }}
@@ -495,7 +520,7 @@ PanelWindow {
     NumberAnimation {id:travel;target:window;property:"travelProgress";easing.type:Easing.Linear;onFinished:{if(Math.abs(window.travelProgress-to)<.001)window.travelPhase="";if(!CanvasState.opened)closeCleanup.restart();}}
     SequentialAnimation {
         id:scopeMotion
-        NumberAnimation {target:window;property:"scopeExposure";to:0;duration:Tokens.animFast;easing.type:Easing.InCubic}
+        NumberAnimation {target:window;property:"scopeExposure";to:0;duration:Tokens.duration(85);easing.type:Easing.InQuad}
         ScriptAction {script:window.commitScope(window.pendingScope)}
         NumberAnimation {target:window;property:"scopeExposure";to:1;duration:Tokens.animMedium;easing.type:Easing.OutQuint}
     }
@@ -618,18 +643,35 @@ PanelWindow {
         readonly property int baseHeight:Preferences.searchBarHeight
         readonly property int footerHeight:(window.actionBar?50:0)+(window.scope==="clipboard"&&window.clipboardRows.length?36:0)
         readonly property real targetHeight:voiceStatus?Math.min(heightLimit,Voice.error?Math.max(156,voiceError.implicitHeight+100):voiceViewport.y+voiceViewport.height+32):window.scope==="ask"?Math.min(heightLimit,listTop+conversation.preferredHeight+22):rowsShown&&!window.previewPath?Math.min(heightLimit,listTop+answerSpace+rowsShown*52+8+footerSpace):Math.min(heightLimit,(window.answerVisible?listTop+answerSpace+footerSpace:baseHeight)+(window.previewPath?308:emptyMessage?52:0)+footerHeight)
-        property real panelWidth:finalWidth
-        property real bodyHeight:targetHeight
-        width:window.travelling?window.orbSize+(panelWidth-window.orbSize)*window.widthAmount:panelWidth
-        height:window.travelling?window.orbSize+(bodyHeight-window.orbSize)*window.heightAmount:bodyHeight
+        readonly property real resizeFrequency: 1350 / Math.max(1,Preferences.searchMotion)
+        FrameSpring {
+            id: widthMotion
+            owner: card
+            enabled: available && Preferences.searchMotion > 0
+            targetValue: card.finalWidth
+            frequency: card.resizeFrequency
+            dampingRatio: Tokens.panelSpringDamping
+        }
+        FrameSpring {
+            id: resizeMotion
+            owner: card
+            enabled: available && !window.suppressResize && Preferences.searchMotion > 0
+            targetValue: card.targetHeight
+            frequency: card.resizeFrequency
+            dampingRatio: Tokens.panelSpringDamping
+            minimumValue: card.baseHeight
+            maximumValue: card.heightLimit
+        }
+        readonly property real panelWidth: Math.min(window.width-24,widthMotion.value)
+        readonly property real bodyHeight: Math.min(heightLimit,Math.max(baseHeight,resizeMotion.value))
+        width:window.travelling?window.orbSize+(panelWidth-window.orbSize)*window.widthAmount+window.rebound*(Tokens.gentle?10:18):panelWidth
+        height:window.travelling?window.orbSize+(bodyHeight-window.orbSize)*window.heightAmount+window.rebound*(Tokens.gentle?4:8):bodyHeight
         x:window.travelling?window.originX+(finalX+panelWidth/2-window.originX)*window.fallAmount-width/2:finalX
         y:window.travelling?window.originY+22*window.separationAmount+(finalY+Preferences.searchBarHeight/2-window.originY-22)*window.fallAmount-Math.min(height,Preferences.searchBarHeight)/2:finalY
         opacity:!window.privatePresented?0:window.travelling?(window.travelProgress>.001?1:0):CanvasState.opened?1:0
-        transform:Translate {y:window.travelling||CanvasState.opened?0:8;Behavior on y {enabled:!window.travelling;NumberAnimation {id:panelLiftMotion;duration:Tokens.reducedMotion?0:Preferences.searchMotion;easing.type:Easing.OutQuint}}}
+        transform:Translate {y:window.travelling||CanvasState.opened?0:8;Behavior on y {enabled:!window.travelling;NumberAnimation {duration:Tokens.duration(Preferences.searchMotion);easing.type:Easing.OutQuint}}}
         visible:opacity>0
-        Behavior on opacity {enabled:!window.travelling&&!CanvasState.privateSession;NumberAnimation {duration:Tokens.reducedMotion?0:Math.round(Preferences.searchMotion*.65);easing.type:Easing.OutCubic}}
-        Behavior on panelWidth {enabled:!window.travelling&&!Tokens.reducedMotion&&Preferences.searchMotion>0;SmoothedAnimation {id:widthMotion;velocity:-1;duration:Preferences.searchMotion;reversingMode:SmoothedAnimation.Immediate}}
-        Behavior on bodyHeight {enabled:!window.suppressResize&&!window.travelling&&!Tokens.reducedMotion&&Preferences.searchMotion>0;SmoothedAnimation {id:resizeMotion;velocity:-1;duration:Math.round(Preferences.searchMotion*1.15);reversingMode:SmoothedAnimation.Immediate}}
+        Behavior on opacity {enabled:CanvasState.presentationAllowed&&!window.travelling&&!CanvasState.protectedSession;NumberAnimation {duration:Tokens.duration(Preferences.searchMotion*.65);easing.type:Easing.OutCubic}}
         RectangularShadow {anchors.fill:surface;radius:surface.radius;blur:window.travelling?8+16*window.widthAmount:24;offset.y:window.travelling?3+7*window.widthAmount:10;color:Theme.light?"#18000000":"#40000000";cached:!window.travelling&&!resizeMotion.running&&!widthMotion.running;visible:Preferences.shadows}
         RectangularShadow {anchors.fill:surface;radius:surface.radius;blur:6;offset.y:2;color:"#14000000";cached:!window.travelling&&!resizeMotion.running&&!widthMotion.running;visible:Preferences.shadows}
         ClippingRectangle {
@@ -714,6 +756,7 @@ PanelWindow {
                     id:analyzePageButton;objectName:"lumaAnalyzePage"
                     anchors.right:parent.right;anchors.rightMargin:114;anchors.verticalCenter:parent.verticalCenter
                     icon:"document_scanner";size:18;color:Theme.accent
+                    cursorShape:Qt.ArrowCursor
                     label:"Analyze Page · sends exposed document text and the visible window image to your configured AI provider"
                     Accessible.description:label
                     visible:CanvasState.privateSession&&LumaCapture.privateReady
@@ -842,13 +885,14 @@ PanelWindow {
                 objectName:"lumaResults"
                 visible:window.scope!=="ask"&&opacity>0&&height>0;opacity:!window.previewPath&&resultModel.count>0?1:0;clip:true;spacing:4;model:resultModel;currentIndex:-1
                 onHeightChanged:if(window.actionBar&&window.selected>=card.rowsShown)positionViewAtIndex(window.selected,ListView.Contain)
-                Behavior on opacity {NumberAnimation {duration:Tokens.reducedMotion?0:135;easing.type:Easing.OutCubic}}
+                Behavior on opacity {NumberAnimation {duration:Tokens.animFast;easing.type:Easing.OutCubic}}
                 keyNavigationEnabled:false;boundsBehavior:Flickable.StopAtBounds
                 highlightFollowsCurrentItem:false
                 highlight:Rectangle {
                     width:list.width;height:48;radius:12;color:Theme.withAlpha(Theme.text,.07)
                     Rectangle {x:1;anchors.verticalCenter:parent.verticalCenter;width:3;height:24;radius:1.5;color:Theme.accent}
-                    y:list.currentItem?.y??0;Behavior on y {enabled:!window.syncingResults&&window.selectionPinned&&!Tokens.reducedMotion;SmoothedAnimation {velocity:-1;duration:145;reversingMode:SmoothedAnimation.Immediate}}
+                    y:highlightMotion.value
+                    FrameSpring {id:highlightMotion;owner:list;targetValue:list.currentItem?.y??0;frequency:6;enabled:available&&!window.syncingResults&&window.selectionPinned}
                 }
                 delegate:AbstractButton {
                     id:row;required property var model;required property int index
@@ -863,9 +907,8 @@ PanelWindow {
                     }
                     background:Rectangle {radius:12;color:row.pressed?Theme.withAlpha(Theme.accent,.08):row.hovered&&window.selected!==index?Theme.withAlpha(Theme.text,.045):"transparent";Behavior on color {ColorAnimation {duration:Tokens.animFast}}}
                     contentItem:Item {
-                        Rectangle {id:glyph;anchors.left:parent.left;anchors.leftMargin:12;anchors.verticalCenter:parent.verticalCenter;width:31;height:31;radius:10;color:"transparent";scale:row.pressed?.94:row.hovered?1.06:1
-                            Behavior on color {ColorAnimation {duration:Tokens.animFast}}
-                            Behavior on scale {NumberAnimation {duration:Tokens.animFast;easing.type:Easing.OutCubic}}
+                        Rectangle {id:glyph;anchors.left:parent.left;anchors.leftMargin:12;anchors.verticalCenter:parent.verticalCenter;width:31;height:31;radius:10;color:"transparent";scale:iconMotion.value
+                            FrameSpring {id:iconMotion;owner:row;pressFeedback:true;targetValue:row.pressed?.93:row.hovered?1.06:1}
                             Icon {anchors.centerIn:parent;icon:row.modelData.icon;size:20;color:window.selected===row.index?Theme.accent:Theme.subtext;Behavior on color {ColorAnimation {duration:Tokens.animFast}}}
                         }
                         Column {anchors.left:glyph.right;anchors.leftMargin:12;anchors.right:parent.right;anchors.rightMargin:38;anchors.verticalCenter:parent.verticalCenter;spacing:2
@@ -900,8 +943,8 @@ PanelWindow {
                         onClicked:window.performQuick(index)
                         onHoveredChanged:if(hovered)Hints.show(quick,modelData.label);else Hints.hide(quick)
                         onPressedChanged:if(pressed)Hints.hide(quick)
-                        scale:quick.pressed?.97:1
-                        Behavior on scale {NumberAnimation {duration:Tokens.animFast;easing.type:Easing.OutCubic}}
+                        scale:pressMotion.value
+                        FrameSpring {id:pressMotion;owner:quick;pressFeedback:true;targetValue:quick.pressed?.965:1}
                         background:Rectangle {radius:9;color:quick.hovered?Theme.withAlpha(Theme.text,.07):"transparent";border.width:window.actionIndex===quick.index?1:0;border.color:Theme.withAlpha(Theme.accent,.7);Behavior on color {ColorAnimation {duration:Tokens.animFast}}}
                         contentItem:Item {Icon {anchors.centerIn:parent;icon:quick.modelData.icon;size:15;color:window.actionIndex===quick.index?Theme.accent:Theme.subtext}}
                         HoverHandler {cursorShape:Qt.PointingHandCursor}

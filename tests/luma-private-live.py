@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--plugin', type=Path, required=True)
 parser.add_argument('--output', type=Path)
+parser.add_argument('--focus-only', action='store_true', help='check both keyboard modes and loss of capture protection')
 args = parser.parse_args()
 plugin = args.plugin.resolve(strict=True)
 out = args.output.resolve() if args.output else ROOT/'output/luma-private'/time.strftime('run-%Y%m%d-%H%M%S')
@@ -45,6 +46,7 @@ original_plugins = None
 original_window = None
 paths=[ROOT/path for path in ('README.md','plugins/luma-capture/plugin.cpp','plugins/luma-capture/private-input.hpp',
     'modules/canvas/CommandCanvas.qml','modules/canvas/LumaConversation.qml','components/HintBubble.qml','services/Luma.qml',
+    'services/CanvasState.qml','services/LumaCapture.qml','services/Preferences.qml',
     'scripts/luma-assistant.py','scripts/luma-window.py','scripts/window-toplevel.c','scripts/luma/protocol.py',
     'tests/luma-private-live.py','tests/luma-page.py','tests/luma-page-qml.py','tests/fixtures/luma-private-python.py',
     'tests/fixtures/luma-private-browser.html','tests/fixtures/luma-page-document.py')]+[plugin]
@@ -227,6 +229,9 @@ extra = '''
         function pageWidth(value:int):void {Preferences.searchWidth=value;}
         function pageTooltipDelay(value:int):void {Preferences.tooltipDelay=value;}
         function savedStatus():string {return JSON.stringify({busy:LumaCapture.busy,state:LumaCapture.state,error:LumaCapture.error});}
+        function typing(value:bool):void {Preferences.set("lumaPrivateTyping",value);}
+        function canvasVisible():bool {return commandCanvas.visible;}
+        function openFilters():void {findLabel(commandCanvas.contentItem,"Filter · Auto").clicked();}
         function safetyClose():void {CanvasState.close("mode-change");}
         function lock(value:bool):void {testLock.locked=value;}
         function grab(value:bool):void {grabWanted=value;}
@@ -235,13 +240,13 @@ extra = '''
         function sibling(value:bool):void {siblingWanted=value;}
         function siblingText():string {return siblingEditor.text;}
         function armingDelay(value:int):void {probe.findChild(commandCanvas,"lumaPrivateArming").interval=value;}
+        function findLabel(root,name){
+            if((root.label===name||root.text===name)&&root.visible)return root;
+            for(const child of root.children??[]){const found=findLabel(child,name);if(found)return found;}
+            return null;
+        }
         function item(name:string):string {
-            function findLabel(root){
-                if((root.label===name||root.text===name)&&root.visible)return root;
-                for(const child of root.children??[]){const found=findLabel(child);if(found)return found;}
-                return null;
-            }
-            const child=probe.findChild(commandCanvas.contentItem,name)??findLabel(commandCanvas.contentItem);
+            const child=probe.findChild(commandCanvas.contentItem,name)??findLabel(commandCanvas.contentItem,name);
             if(!child)return "{}";
             const target=child.mapToItem?child:child.contentItem;
             const at=target.mapToItem(commandCanvas.contentItem,target.width/2,target.height/2);
@@ -303,6 +308,34 @@ try:
     wait(lambda:time.monotonic()-browser_started>30,'browser startup promotions settled',timeout=35)
     shortcut_command=shlex.join(['qs','ipc','--pid',str(shell.pid),'call','canvas','toggle'])
     assert run(['hyprctl','eval','hl.bind("SUPER+SPACE",hl.dsp.exec_cmd('+json.dumps(shortcut_command)+'),{description="Luma private test"})'])=='ok'
+    if args.focus_only:
+        ipc('private-test','pageAi','false')
+        ipc('private-test','typing','false')
+        ipc('canvas','open')
+        ordinary = wait(lambda: s if (s:=state())['open'] and s['presented'] and s['windowFocused'] else None,
+                        'protected canvas with ordinary keyboard focus')
+        assert not ordinary['privateSession'] and ordinary['captureState']['loaded'] and ordinary['inputDestination']=='closed', ordinary
+        text('normal focus')
+        wait(lambda:state()['query']=='normal focus','ordinary typing')
+        assert not item('lumaAnalyzePage').get('visible'), 'Analyze Page needs private typing'
+        ipc('private-test','typing','true')
+        wait(lambda:not state()['open'],'close on keyboard mode change')
+        browser_focus()
+        open_private()
+        text('hello luma')
+        assert state()['query']=='hello luma' and evaluate('document.hasFocus()') and evaluate('editor.value')==''
+        ipc('private-test','typing','false')
+        wait(lambda:not state()['open'] and state()['inputDestination']=='closed','retired input route')
+        ipc('canvas','open')
+        wait(lambda:state()['open'] and state()['presented'],'protected normal reopen')
+        ipc('private-test','openFilters')
+        wait(lambda:state()['scopeMenuOpen'],'inline filter menu')
+        assert run(['hyprctl','plugin','unload',str(plugin)])=='ok'
+        wait(lambda:not state()['open'] and not state()['scopeMenuOpen'] and ipc('private-test','canvasVisible')=='false',
+             'whole canvas and menu hidden after unload')
+        (out/'focus-modes.json').write_text(json.dumps({'ordinary':ordinary,'afterUnload':state()},indent=2)+'\n')
+        print('PASS Screen Hide with normal and private typing, mode switching, and protection loss',flush=True)
+        sys.exit(0)
     assert not item('lumaAnalyzePage').get('visible'),'Page icon visible outside private session'
     open_private()
     wait(lambda:item('lumaAnalyzePage').get('enabled'),'Analyze Page ready')
@@ -683,7 +716,7 @@ except Exception:traceback.print_exc()
     assert not state()['open'] and evaluate('document.hasFocus()'),'Unavailable privacy took focus'
     observe('unavailable-refuses-focusing-fallback')
     print('PASS production private input, focus, clipboard, handoff, drag, menus, picker, Escape, held keys, IME refusal, lock, unload, target loss and off', flush=True)
-except BaseException:
+except Exception:
     if shell and shell.poll() is None:
         try:
             (out/'failure.json').write_text(json.dumps({'canvas':state(),'browser':evaluate('snapshot()'),'devices':json.loads(run(['hyprctl','devices','-j'])),'item':item('commandCanvasSearch'),'menu':item('lumaFilters'),'filterButton':item('Filter · Auto'),

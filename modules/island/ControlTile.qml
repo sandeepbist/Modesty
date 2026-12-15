@@ -27,7 +27,7 @@ Rectangle {
     }
     antialiasing:true
     scale: pressMotion.value
-    FrameSpring { id:pressMotion;owner:root;targetValue:root.pressed?.975:1;pressFeedback:true;positionTolerance:.0002 }
+    FrameSpring { id:pressMotion;owner:root;targetValue:root.pressed?.965:1;pressFeedback:true }
     border.width: 1; border.color: activeFocus ? Theme.accent : Theme.withAlpha(foreground, hover.hovered && usable ? .15 : Tokens.borderAlpha)
     Behavior on foreground { ColorAnimation { duration: Tokens.animFast } }
     Behavior on border.color { ColorAnimation { duration: Tokens.animFast } }
@@ -68,7 +68,12 @@ Rectangle {
     Accessible.checked:root.selected
     Item {
         anchors.fill: parent; visible: !root.level && root.kind!=="media" && root.kind!=="notifications"
-        Icon {x:root.width>90?14:(parent.width-width)/2;anchors.verticalCenter:parent.verticalCenter;icon:root.icon;size:Preferences.controlIconSize;color:root.foreground}
+        Icon {
+            x:root.width>90?14:(parent.width-width)/2;anchors.verticalCenter:parent.verticalCenter
+            icon:root.icon;size:Preferences.controlIconSize;color:root.foreground
+            scale:iconMotion.value
+            FrameSpring {id:iconMotion;owner:root;pressFeedback:true;targetValue:hover.hovered&&root.usable&&!root.pressed&&!Tokens.reducedMotion?1.08:1}
+        }
         Column { x:Math.max(48,Preferences.controlIconSize+24); anchors.verticalCenter: parent.verticalCenter; width:Math.max(0,parent.width-x-14); spacing:3; visible:root.width>90
             PanelText { width:parent.width;visible:!["wifi","bluetooth"].includes(root.kind); text:root.title;color:root.foreground; font.pixelSize:Tokens.textSize(12); font.weight:Font.DemiBold }
             PanelText { width:parent.width; text:root.subtitle; font.pixelSize:["wifi","bluetooth"].includes(root.kind)?12:11; color:root.selected?Theme.accentText:Theme.subtext; Behavior on color {ColorAnimation {duration:Tokens.animFast}} }

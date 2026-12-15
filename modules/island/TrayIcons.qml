@@ -54,8 +54,8 @@ Rectangle {
                 Item {
                     anchors.centerIn:parent;width:Preferences.trayIconSize;height:width
                     transform:Translate {y:mouse.containsMouse?-1:0;Behavior on y {NumberAnimation {duration:Tokens.animFast;easing.type:Easing.OutCubic}}}
-                    scale:mouse.pressed?.94:1
-                    Behavior on scale {NumberAnimation {duration:Tokens.animFast;easing.type:Easing.OutCubic}}
+                    scale:iconMotion.value
+                    FrameSpring {id:iconMotion;owner:item;pressFeedback:true;targetValue:mouse.pressed?.91:mouse.containsMouse?1.08:1}
                     Image {
                         id:icon;anchors.fill:parent
                         source:{const uri=item.modelData.icon||"";if(uri.startsWith("image://icon/")&&!Quickshell.hasThemeIcon(decodeURIComponent(uri.slice(13).split("?")[0])))return Quickshell.iconPath(item.modelData.id,true);return uri;}

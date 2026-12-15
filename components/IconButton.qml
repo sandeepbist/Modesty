@@ -11,6 +11,7 @@ Item {
     property real size: 16
     property color color: Theme.text
     property color background: "transparent"
+    property int cursorShape: Qt.PointingHandCursor
     property int heldKey: 0
     readonly property bool pressed: enabled && (mouse.pressed || heldKey !== 0)
 
@@ -81,7 +82,7 @@ Item {
 
         anchors.fill: parent
         hoverEnabled: true
-        cursorShape: root.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+        cursorShape: root.enabled ? root.cursorShape : Qt.ArrowCursor
         onEntered: Hints.show(root, root.label)
         onExited: Hints.hide(root)
         onPressed: Hints.hide(root)
@@ -89,6 +90,11 @@ Item {
     }
 
     scale: pressMotion.value
-    FrameSpring { id:pressMotion;owner:root;targetValue:root.pressed ? 0.96 : 1;pressFeedback:true;positionTolerance:.0002 }
+    FrameSpring {
+        id: pressMotion
+        owner: root
+        pressFeedback: true
+        targetValue: root.pressed ? .93 : mouse.containsMouse && root.cursorShape === Qt.PointingHandCursor && !Tokens.reducedMotion ? 1.045 : 1
+    }
 
 }

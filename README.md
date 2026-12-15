@@ -102,11 +102,15 @@ python3 install.py --install-voice
 
 ## Shortcuts
 
-| Input | Opens |
+| Input | Action |
 | --- | --- |
 | Album-art pill | Media controls |
+| Hold album art | Play or pause |
+| Drag album art left or right | Next or previous track |
 | Clock pill | Clock and calendar |
+| Hold the clock | Switch between island pills and the dock |
 | Status pill | Control center |
+| Hold the status pill | Sound settings |
 | Super + Alt + D | Switch between island pills and the dock |
 | Tap Super | Application launcher |
 | Super + Space | Luma search and assistant |
@@ -121,20 +125,29 @@ python3 install.py --install-voice
 
 Change shortcuts in **Settings**. Press **Ctrl + F** there to find a control.
 
-### AI Accounts in T3 Code
+### Codex accounts
 
-Press **Super + Alt + A** to view Codex accounts, remaining 5-hour and weekly
-quota, reset times, and available reset credits. Quota reading requires Node.js
-22 or newer and Codex CLI. It also works when T3 Code is closed.
+Press **Super + Alt + A** (default) and click an available account row to switch.
+No T3 Code restart is needed. A click during quota refresh takes effect when
+the check finishes. The panel shows remaining 5-hour and weekly quota, reset
+times, and available reset credits. Quota reading requires Node.js 22 or newer
+and Codex CLI. It also works when T3 Code is closed.
 
 To add accounts, open T3 Code and install its CLI. **Add account** opens
-ChatGPT sign-in in your browser. Modesty gives the added account its own login
-and uses the same Codex home so compatible threads can continue. See
+ChatGPT sign-in in your browser. Each account keeps its own login. Codex stores
+SQLite databases in the shared home so compatible threads can continue and
+new databases do not conflict with T3 Code's links. See
 [T3 Code's multi-account guide](https://github.com/pingdotgg/t3code/blob/main/docs/user/providers-codex.md#use-multiple-accounts).
 
-**Switch** changes the T3 Code default and moves compatible active threads once
-they are idle. Settled and snoozed threads keep their account. A switch requested
-while T3 Code is closed applies when its backend starts. Use **Switch one thread**
+For the standalone Codex install at `~/.local/bin/codex`, run
+`scripts/modesty-codex --install` once from the Modesty checkout. New `codex`
+terminal sessions follow the confirmed selection. Existing sessions keep their
+original login. An explicit `CODEX_HOME` takes precedence. If a CLI update restores
+the original symlink, the next manual switch reconnects the saved installation.
+
+Selecting a row changes the T3 Code default and moves compatible active threads
+once they are idle. Settled and snoozed threads keep their account. When T3 Code
+is closed, its switch applies when the backend starts. Use **Switch one thread**
 to choose a single thread. The play button resumes a quota-stopped thread using
 its confirmed account. Existing threads keep their model and options. Project
 defaults still apply to new threads.

@@ -18,6 +18,7 @@ ShellRoot {
         visible:true;implicitWidth:700;implicitHeight:600
         Item {id:host;x:20;y:20;width:TEST_WIDTH;height:240}
         NotificationCard {id:history;x:390;y:20;width:280;height:implicitHeight;onToggleExpanded:expanded=!expanded;onDismissed:Notifications.close(notification)}
+        Island.ContextPanel {id:capsule;x:20;y:280;width:Context.width;height:Preferences.barHeight;visible:Context.active}
         TextInput {id:focusGuard;x:400;y:500;width:100;height:30;text:"Keep focus"}
     }
     Component {id:stackComponent;Island.ToastStack {width:host.width;height:host.height}}
@@ -40,6 +41,16 @@ ShellRoot {
     function exercise() {
         focusGuard.forceActiveFocus();
         const first=record("First message");history.notification=first;
+        const prompt="Private prompt", answer="Private reply", filename="/tmp/private-document.pdf";
+        Luma.messages=[Luma.turn("user",prompt)];
+        Luma.attach(filename);
+        Luma.receive({event:"answer",text:answer,files:[{path:filename}]});
+        check(Context.active&&Context.kind==="luma"&&Context.label==="Luma finished"&&Context.icon==="luma"&&Context.value===0,"Luma completion did not publish a generic event");
+        check(walk(capsule).some(item=>item.visible&&item.text==="Luma finished"),"Luma completion did not render generic copy");
+        check(Notifications.list.length===1&&Notifications.popups[0]===first&&first.body==="A readable message","Luma completion changed unrelated notifications");
+        Context.show("luma",prompt+" "+answer,filename,1);
+        check(Context.label==="Luma"&&Context.icon==="luma"&&Context.value===0,"Luma preview accepted private content");
+        Context.clear();
         stack=stackComponent.createObject(host);settle();
         check(focusGuard.activeFocus,"Toast arrival steals keyboard focus");
         const popup=card(),scroll=child(stack,"notificationScroll");
