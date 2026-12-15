@@ -25,6 +25,7 @@ def main():
     parser.add_argument('--baseline', action='store_true')
     parser.add_argument('--session-client', type=Path)
     parser.add_argument('--loader', action='store_true')
+    parser.add_argument('--portal', action='store_true', help='verify frames from the Hyprland ScreenCast portal')
     parser.add_argument('--output', type=Path)
     args = parser.parse_args()
     if not args.baseline and not args.plugin:
@@ -118,11 +119,31 @@ hl.config({misc={disable_watchdog_warning=true,disable_hyprland_logo=true,disabl
     def ipc(method, *values):
         return run(['qs', 'ipc', '--pid', str(shell.pid), 'call', 'capture-fixture', method, *map(str, values)])
 
+    def capture_portal(protected, name):
+        from luma_capture_portal import capture as receive
+
+        ipc('phase', 1 if protected else 0)
+        ipc('popup', 'true')
+        time.sleep(.2)
+        frames = receive(out/name, environment, monitor)
+        assert frames, name
+        for path in frames:
+            image = Image.open(path).convert('RGB')
+            if protected:
+                assert ImageChops.difference(image, public_image(image.size, GREEN)).getbbox() is None, path
+            else:
+                assert image.getpixel((150, 200)) == RED, path
+                assert image.getpixel((620, 50)) == (238, 34, 255), path
+        measurements.append(dict(name=name, frames=len(frames)))
+        ipc('popup', 'false')
+
     def local_capture(name, require_private=True):
         client = next(c for c in json.loads(run(['hyprctl', 'clients', '-j'], parent)) if c['pid'] == compositor.pid)
         x, y = client['at']
         width, height = client['size']
         nested_output = next(m for m in json.loads(run(['hyprctl', 'monitors', '-j'])) if m['name'] == monitor)
+        x += max(0, (width - nested_output['width']) // 2)
+        y += max(0, (height - nested_output['height']) // 2)
         width, height = min(width, nested_output['width']), min(height, nested_output['height'])
         path = out/(name+'.png')
         run(['grim', '-g', f'{x},{y} {width}x{height}', str(path)], parent)
@@ -166,6 +187,8 @@ hl.config({misc={disable_watchdog_warning=true,disable_hyprland_logo=true,disabl
         run(['hyprctl', 'reload'])
         time.sleep(.2)
         capture('baseline-restored', RED)
+        if args.portal:
+            capture_portal(False, 'portal-control')
         if args.baseline:
             print('PASS isolated leak, native blackout and local typing baselines')
             return
@@ -195,7 +218,9 @@ hl.config({misc={disable_watchdog_warning=true,disable_hyprland_logo=true,disabl
             result = run([str(args.session_client.resolve(strict=True))], dict(environment, MODESTY_CAPTURE_TEST='1'))
             assert compositor.poll() is None, 'Expired capture session crashed compositor'
             measurements.append(dict(name='expired-session', result=result, compositorAlive=True))
-        local_capture('protected-local')
+        wait(lambda: local_capture('protected-local'), 'local private overlay after enabling protection')
+        if args.portal:
+            capture_portal(True, 'portal-protected')
         for step in range(8):
             phase = step % 2
             ipc('phase', phase)
@@ -334,6 +359,8 @@ hl.config({misc={disable_watchdog_warning=true,disable_hyprland_logo=true,disabl
             canvas('capture', str(out/'production-card.png'))
             wait(lambda: (out/'production-card.png').exists(), 'local production card')
             capture('production-captured', GREEN)
+            if args.portal:
+                capture_portal(True, 'portal-production')
             client = next(c for c in json.loads(run(['hyprctl', 'clients', '-j'], parent)) if c['pid'] == compositor.pid)
             x, y = client['at']
             width, height = min(client['size'][0], 800), min(client['size'][1], 600)
@@ -393,6 +420,8 @@ hl.config({misc={disable_watchdog_warning=true,disable_hyprland_logo=true,disabl
             measurements.append(dict(name='loader-cold-start', status=state))
             run([*helper, 'disable'])
         print('PASS isolated private full/region and continuous captures, changing background, popups, island, animated reopen, typing and unload')
+        if args.portal:
+            print('PASS PipeWire monitor frames from the Hyprland ScreenCast portal')
     finally:
         (out/'measurements.json').write_text(json.dumps(measurements, indent=2)+'\n')
         for process in reversed(processes):

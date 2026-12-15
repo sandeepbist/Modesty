@@ -18,7 +18,9 @@ AbstractButton {
         Rectangle {
             id:thumb;x:thumbMotion.value;y:3;width:12;height:12;radius:6
             color:root.checked?Theme.bgSolid:Theme.subtext
-            FrameSpring {id:thumbMotion;owner:root;targetValue:root.checked?thumb.parent.width-thumb.width-3:3}
+            FrameSpring {id:thumbMotion;owner:root;frequency:6;dampingRatio:Tokens.panelSpringDamping;targetValue:root.checked?thumb.parent.width-thumb.width-3:3}
+            scale:pressMotion.value
+            FrameSpring {id:pressMotion;owner:root;pressFeedback:true;targetValue:root.pressed?.88:root.hovered?1.1:1}
             Behavior on color {ColorAnimation {duration:Tokens.animFast}}
         }
     }

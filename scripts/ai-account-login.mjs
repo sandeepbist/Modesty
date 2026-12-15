@@ -6,7 +6,7 @@ import { codexBinary, withCodex } from './ai-account-codex.mjs';
 import { chatGptEmail, codexProviders } from './ai-account-routing.mjs';
 
 async function signIn(binary, shadowHomePath, openBrowser, signal) {
-  return withCodex(binary, shadowHomePath, true, signal, async ({ request, receive }) => {
+  return withCodex(binary, { directory: shadowHomePath, fileAuth: true }, signal, async ({ request, receive }) => {
     const { result: login } = await request('account/login/start', { type: 'chatgpt' });
     if (login?.type !== 'chatgpt' || !login.loginId || !login.authUrl) throw new Error('Codex could not start browser sign-in.');
     const url = new URL(login.authUrl);
@@ -66,6 +66,7 @@ export async function addAccount(base, withT3, openBrowser, signal) {
       await rename(join(loginHome, 'auth.json'), join(shadowHomePath, 'auth.json'));
       const instance = {
         driver: 'codex', enabled: true, usageAccess: 'allowed', displayName: account.email || 'ChatGPT',
+        environment: [{ name: 'CODEX_SQLITE_HOME', value: homePath, sensitive: false }],
         config: { setupMode: 'existing', binaryPath, homePath, shadowHomePath },
       };
       signal.throwIfAborted();

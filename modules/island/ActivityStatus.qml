@@ -9,8 +9,15 @@ Item {
     property bool condensed:false
     readonly property real condensedMinimumWidth:Activities.primary==="focus"?focusStatus.condensedMinimumWidth:recordingStatus.condensedMinimumWidth
     readonly property real minimumViewportWidth:Activities.primaryWidth-34
-    property real selection:Activities.primary==="focus"?1:0
-    Behavior on selection {NumberAnimation {duration:Tokens.animMedium;easing.type:Easing.InOutCubic}}
+    readonly property real selection:selectionMotion.progress
+    FrameSpring {
+        id: selectionMotion
+        owner: root
+        targetValue: Activities.primary==="focus" ? 1 : 0
+        enabled: available && Activities.dual
+        frequency: 5.2; dampingRatio: .8
+        minimumValue: 0; maximumValue: 1; positionTolerance: .001
+    }
     function revealFocus():void {
         const item=root.Window.window?.activeFocusItem;
         if(!item)return;

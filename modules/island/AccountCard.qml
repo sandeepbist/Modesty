@@ -18,9 +18,10 @@ Rectangle {
     signal switchRequested()
     signal switchBlocked(string reason)
     readonly property string identity: account.email || (account.label || "").replace(/^codex\b\s*[-–:]?\s*/i, "") || "Account"
-    readonly property bool inUse: threadView ? selectedThread?.accountId === account.id : controller.activeAccountId === account.id
-    readonly property bool switchingAllowed: !controller.busy && !inUse && (threadView
-        ? !!selectedThread && !!account.canSwitch : !!account.canSelect)
+    readonly property bool inUse: threadView ? selectedThread?.accountId === account.id : controller.globalAccountId === account.id
+    readonly property bool switchingAllowed: threadView
+        ? !controller.busy && !inUse && !!selectedThread && !!account.canSwitch
+        : (!controller.busy || controller.refreshing) && !controller.switchAfterRefresh && !!account.canSelect
     readonly property string switchReason: threadView ? account.switchReason || "Switch this thread to " + identity
         : account.selectReason || "Switch to " + identity
     readonly property string plan: account.status === "signed-out" ? "Signed out" : account.plan || ""
@@ -61,7 +62,7 @@ Rectangle {
 
     MouseArea {
         anchors.fill: parent
-        enabled: row.threadView && !row.inUse
+        enabled: row.threadView ? !row.inUse : row.switchingAllowed
         cursorShape: row.switchingAllowed ? Qt.PointingHandCursor : Qt.ArrowCursor
         onClicked: row.requestSwitch()
     }
@@ -193,7 +194,7 @@ Rectangle {
             IconButton {
                 objectName: "account-switch-" + row.account.id
                 anchors.centerIn: parent
-                visible: !row.inUse && row.account.status !== "signed-out"
+                visible: row.account.status !== "signed-out" && (!row.inUse || (!row.threadView && row.account.canSelect))
                 enabled: row.switchingAllowed
                 icon: !row.threadView && row.controller.queuedAccountId === row.account.id ? "schedule" : "swap_horiz"
                 label: row.switchReason

@@ -5,7 +5,7 @@ Item {
     property string source: ""
     property int decodeWidth: 320
     property int decodeHeight: 320
-    property int transitionDuration: 320
+    property int transitionDuration: Tokens.duration(320)
     property bool retainOnFailure: false
     property bool front: false
     property string requestedSource: ""

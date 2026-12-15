@@ -186,3 +186,65 @@ ShellRoot {
     }
 }
 ''', 'DOCK PANEL CLOSE PASS')
+
+run('''import QtQuick
+import QtTest
+import Quickshell
+import qs.services
+import "modules/island" as Island
+ShellRoot {
+    FloatingWindow {
+        visible: true; implicitWidth: 1200; implicitHeight: 680
+        Island.IslandSurface { id: island; availableWidth: 1200; availableHeight: 660 }
+    }
+    TestCase { id: input; when: false }
+    function check(ok, label) { if (!ok) throw new Error(label); }
+    function controls() {
+        return island.controlStage.diagnostics().entries.find(p => p.name === "quicksettings").input;
+    }
+    Timer {
+        interval: 240; running: true
+        onTriggered: {
+            try {
+                Preferences.motion = "gentle";
+                IslandState.openMenu("quicksettings");
+                input.tryVerify(() => controls()?.backgroundEnabled && !island.controlStage.resizing, 1500);
+                const sheet = input.findChild(island, "controlDetailSheet");
+                const height = island.controlStage.height;
+                IslandState.openMenu("wifi");
+                check(island.controlStage.targetHeight === height, "Unmeasured detail resized overview");
+                input.tryVerify(() => sheet.opacity > 0 && sheet.opacity < 1, 300);
+                check(sheet.opacity > 0 && sheet.opacity < 1, "Sheet skipped its entrance");
+                check(!controls().backgroundEnabled, "Sheet missed modal barrier");
+                const top = sheet.y, opacity = sheet.opacity;
+                IslandState.openMenu("quicksettings");
+                check(sheet.y === top && sheet.opacity === opacity, "Sheet jumped on return");
+                IslandState.openMenu("wifi");
+                input.tryVerify(() => controls().panes.some(p => p.name === "wifi" && p.enabled)
+                    && sheet.opacity > .999 && !island.controlStage.resizing, 1800);
+                IslandState.closeMenu();
+                check(controls().detail === "wifi" && sheet.opacity > .99, "Closing replaced detail with overview");
+                input.wait(20);
+                check(controls().detail === "wifi" && sheet.opacity > .99, "Detail flashed during fade");
+                Preferences.motion = "instant";
+                check(!controls().detail && !sheet.visible && !island.controlStage.resizing, "Instant left detail alive");
+
+                Preferences.motion = "fluid";
+                IslandState.openMenu("clock");
+                const calendar = () => island.clockStage.diagnostics().entries.find(p => p.name === "calendar");
+                input.tryVerify(() => calendar().loaded, 2000);
+                check(calendar().loaded && !calendar().enabled && !calendar().opacity, "Calendar preload leaked");
+                Reminders.compose();
+                input.tryVerify(() => calendar().enabled && Reminders.calendarEditing, 2000);
+                check(Reminders.calendarExpanded && Reminders.calendarEditing && !Reminders.drafting,
+                    "Hidden calendar consumed reminder draft before opening");
+                console.log("CONTROL SHEET AND CALENDAR MOTION PASS");
+                Qt.quit();
+            } catch (error) {
+                console.error(error);
+                Qt.exit(1);
+            }
+        }
+    }
+}
+''', 'CONTROL SHEET AND CALENDAR MOTION PASS')

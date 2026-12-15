@@ -218,6 +218,8 @@ hl.layer_rule({ match = { namespace = "launcher" }, animation = "popin 80%", blu
 -- Shell
 hl.layer_rule({ match = { namespace = "caelestia-(border-exclusion|area-picker)" }, no_anim = true })
 hl.layer_rule({ match = { namespace = "caelestia-(drawers|background)" }, animation = "fade" })
+-- Modesty animates its own layer surfaces, including the drop target.
+hl.layer_rule({ match = { namespace = "modesty-(island|island-drop|companion|wallpaper)" }, no_anim = true })
 hl.layer_rule({ match = { namespace = "modesty-command-canvas" }, blur = false, no_anim = true })
 
 -- Modesty: let the Flameshot capture editor cover the entire monitor.

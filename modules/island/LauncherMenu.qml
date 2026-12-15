@@ -71,7 +71,7 @@ FocusScope {
                 }
                 highlightRangeMode:ListView.ApplyRange
                 preferredHighlightBegin:0;preferredHighlightEnd:height-50
-                highlightMoveDuration:Tokens.reducedMotion?0:160
+                highlightMoveDuration:Tokens.duration(160)
                 keyNavigationEnabled:false
                 boundsBehavior:Flickable.StopAtBounds
                 ScrollBar.vertical:ScrollBar {width:4}
@@ -93,6 +93,8 @@ FocusScope {
                     contentItem: Item {
                         Rectangle {
                             id:iconSlot;x:12;width:34;height:34;radius:10;anchors.verticalCenter:parent.verticalCenter;color:Theme.withAlpha(Theme.text,.045)
+                            scale:iconMotion.value
+                            FrameSpring {id:iconMotion;owner:appRow;pressFeedback:true;targetValue:appRow.pressed?.93:appRow.hovered?1.06:1}
                             Image {id:appIcon;anchors.centerIn:parent;width:24;height:24;source:Quickshell.iconPath(appRow.app.icon,true);asynchronous:true;sourceSize:Qt.size(48,48);fillMode:Image.PreserveAspectFit;visible:status===Image.Ready}
                             Icon {anchors.centerIn:parent;icon:"apps";size:24;color:Theme.subtext;visible:appIcon.status!==Image.Ready}
                         }

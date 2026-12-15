@@ -83,7 +83,7 @@ ShellRoot {
             check(center(clock).y < screen.height * .25 && clock.scale < .25, "Clock did not start at the pill");
             waitFor(() => screen.item.arrival > .04 && screen.item.arrival < .96, "Clock arrival has no intermediate frame");
             check(center(clock).y > 20 && center(clock).y < screen.height * .5, "Clock does not travel toward center");
-            waitFor(() => clock.scale === 1, "Clock did not settle");
+            waitFor(() => screen.item.arrival === 1 && clock.scale === 1, "Clock did not settle");
             check(Math.abs(center(clock).y - screen.height * .493) < .6 && center(field).y < screen.height * .15,
                 "Modern content missed its anchors");
             const digitRow = clock.children.find(item => item instanceof Row);
@@ -162,9 +162,39 @@ ShellRoot {
             Session.unlocking = false;
             waitFor(() => screen.item.departure === 0 && field.enabled, "Relock did not restore the centered clock and input");
 
+            // Sample both sides of docking without relying on the display refresh rate.
+            for (const style of ["gentle", "fluid"]) {
+                Preferences.motion = style;
+                screen.item.arrival = .86;
+                check(clock.scale > 1 && clock.scale < 1.025 && screen.item.backdropArrival <= 1,
+                    "Clock did not settle independently of the wallpaper");
+                screen.item.arrival = 1;
+                const dock = screen.item.clockDockedAt;
+                screen.item.departure = (dock - .1) / Tokens.lockDepartureDuration;
+                const before = 1 - screen.item.clockDeparture;
+                screen.item.departure = (dock + .1) / Tokens.lockDepartureDuration;
+                const after = screen.item.clockDeparture - 1;
+                check(before > .00001 && Math.abs(after / before - 1) < .05,
+                    "Clock stopped or changed speed at the pill");
+                Preferences.lockRebound = false;
+                screen.item.departure = (dock + 1) / Tokens.lockDepartureDuration;
+                check(screen.item.clockDeparture === 1, "Disabled rebound moved the clock");
+                screen.item.departure = 0;
+                Preferences.lockRebound = true;
+            }
+
             fixture.loaded = false;
-            Preferences.motion = "instant";
             fixture.preview = true;
+            fixture.loaded = true;
+            waitFor(() => screen.item.arrival > .12 && screen.item.arrival < .6, "No partial lock preview");
+            const interrupted = screen.item.arrival;
+            screen.item.previewDeparting = true;
+            waitFor(() => screen.item.clockDeparture > .02, "Interrupted preview did not reverse");
+            check(screen.item.arrival === interrupted, "Entry kept running against the return");
+            screen.item.previewDeparting = false;
+            Preferences.motion = "instant";
+            check(screen.item.arrival === 1 && screen.item.departure === 0, "Reduced motion missed reversal");
+            fixture.loaded = false;
             fixture.narrow = true;
             fixture.loaded = true;
             waitFor(() => screen.item.arrival === 1 && screen.width === 330, "Narrow reduced-motion preview missed its endpoint");

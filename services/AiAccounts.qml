@@ -16,12 +16,14 @@ Singleton {
     property bool stateEdited: false
     property var pending: null
     property string queuedAccountId: ""
+    property string switchAfterRefresh: ""
+    property string cliAccountId: ""
     property string requestedAccountId: ""
     property var snapshot: ({threads: [], accounts: []})
     property double quotaCheckedAt: 0
     property string operation: ""
     property bool connected: false
-    readonly property bool busy: operation !== ""
+    readonly property bool busy: operation !== "" || !!switchAfterRefresh
     readonly property bool addingAccount: operation === "add"
     readonly property bool refreshing: operation === "status" || operation === "refresh"
     readonly property bool switchingThread: operation === "switch"
@@ -29,6 +31,7 @@ Singleton {
     readonly property bool resuming: operation === "resume"
     readonly property bool standalone: snapshot.standalone === true
     readonly property string activeAccountId: snapshot.activeAccountId || ""
+    readonly property string globalAccountId: cliAccountId || activeAccountId
     readonly property int pendingCount: pending ? Object.keys(pending.threads).length : 0
     readonly property string autopilotState: {
         if (!autopilotEnabled) return "";
@@ -43,10 +46,14 @@ Singleton {
             : !root.connected ? "Refresh before switching accounts."
             : !root.threadId ? "Select a T3 Code thread first."
             : account.threadSwitchReasons?.[root.threadId] ?? "Refresh before switching accounts.";
+        const queued = root.queuedAccountId === account.id;
+        const alreadySelected = account.id === root.globalAccountId && (root.standalone || root.activeAccountId === account.id);
         return Object.assign({}, account, {canSwitch: !reason, switchReason: reason,
-            canSelect: root.connected ? account.canSelect : root.standalone && account.canQueueSwitch,
-            selectReason: root.connected ? account.selectReason : root.standalone && account.canQueueSwitch
-                ? (root.queuedAccountId === account.id ? "Cancel queued switch" : "Switch when T3 Code opens")
+            canSelect: queued || (!alreadySelected && (root.connected || (root.refreshing && !root.standalone)
+                ? account.canSelect : root.standalone && account.canQueueSwitch)),
+            selectReason: queued ? "Cancel queued T3 Code switch" : root.connected ? account.selectReason
+                : root.standalone && account.canQueueSwitch
+                ? (root.cliAccountId ? "Switch CLI now and T3 Code when it opens" : "Switch when T3 Code opens")
                 : "Refresh before switching accounts."});
     })
     readonly property string helper: decodeURIComponent(Qt.resolvedUrl("../scripts/ai-accounts.mjs").toString().replace("file://", ""))
@@ -70,11 +77,19 @@ Singleton {
         if (accounts.some(account => account.id === id && account.canSwitch)) request("switch", id);
     }
     function switchGlobal(id: string): void {
-        if (busy || !accounts.some(account => account.id === id && account.canSelect)) return;
+        if (!opened || Session.isLocked()) return;
+        if (switchAfterRefresh || (busy && !refreshing) || !accounts.some(account => account.id === id && account.canSelect)) return;
         if (queuedAccountId === id) {
             queuedAccountId = "";
             saveState();
-        } else request("switch-global", id);
+        } else if (refreshing || reader.running) switchAfterRefresh = id;
+        else request("switch-global", id);
+    }
+    function startWaitingSwitch(): void {
+        const id = switchAfterRefresh;
+        if (!id || reader.running) return;
+        switchAfterRefresh = "";
+        if (!Session.isLocked()) request("switch-global", id);
     }
     function resumeThread(thread): void {
         if (connected && thread?.resumeRunId) request("resume", thread.accountId, thread.id, thread.resumeRunId);
@@ -113,17 +128,18 @@ Singleton {
     function request(action: string, account = "", targetThread = threadId, resumeRunId = ""): void {
         const background = action === "tick" && (autopilotEnabled || pending);
         const applyingQueue = action === "switch-global" && account && account === queuedAccountId;
-        if ((!background && ((!opened && !applyingQueue) || Session.isLocked())) || busy || reader.running || Preferences.preview) return;
+        if ((!background && ((!opened && action !== "switch-global") || Session.isLocked())) || busy || reader.running || Preferences.preview) return;
         if (!background) { notice = ""; warning = ""; }
         error = "";
         operation = action;
         requestedAccountId = account;
         reader.command = ["node", helper, action, targetThread, account,
-            JSON.stringify({autopilot: autopilotEnabled, threshold, pending, resumeRunId, progress: true})];
+            JSON.stringify({autopilot: autopilotEnabled, threshold, pending, resumeRunId, applyQueued: applyingQueue, progress: true})];
         deadline.restart();
         reader.running = true;
     }
     function stopRequest(): void {
+        switchAfterRefresh = "";
         operation = "";
         deadline.stop();
         reader.running = false;
@@ -164,9 +180,11 @@ Singleton {
         let data;
         try { data = JSON.parse(text); }
         catch (exception) { data = { error: "The quota reader did not respond. Check that Node.js 22 or newer is installed." }; }
+        if (typeof data.cliAccountId === "string") cliAccountId = data.cliAccountId;
         if (wasSwitchingGlobal && data.waitingForT3) {
             if (queuedAccountId !== requestedAccountId) {
                 queuedAccountId = requestedAccountId;
+                if (cliAccountId) notice = "CLI switched · T3 switch queued";
                 saveState();
             }
             connected = false;
@@ -237,7 +255,10 @@ Singleton {
     Process {
         id: reader
         stdout: SplitParser { onRead: line => root.receive(line) }
-        onExited: code => { if (code !== 0) root.finish(""); }
+        onExited: code => {
+            if (code !== 0) root.finish("");
+            if (root.switchAfterRefresh) Qt.callLater(root.startWaitingSwitch);
+        }
     }
     Timer {
         interval: root.queuedAccountId ? 2500 : root.pendingCount ? 15000 : root.autopilotEnabled ? 75000 : 300000
@@ -262,6 +283,7 @@ Singleton {
                 return;
             }
             if (root.opened) IslandState.closeMenu();
+            root.switchAfterRefresh = "";
             if (root.operation === "status" || root.operation === "refresh" || root.addingAccount) root.stopRequest();
             root.snapshot = {threads: [], accounts: []};
             root.quotaCheckedAt = 0;

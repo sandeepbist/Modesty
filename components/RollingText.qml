@@ -80,7 +80,7 @@ Item {
             easing.type: Easing.Linear
         }
         PauseAnimation { duration: 1300 }
-        NumberAnimation { target: root; property: "scrollOffset"; to: 0; duration: Tokens.reducedMotion ? 0 : 380; easing.type: Easing.InOutCubic }
+        NumberAnimation { target: root; property: "scrollOffset"; to: 0; duration: Tokens.animSlow; easing.type: Easing.InOutCubic }
         onFinished: root.delayScroll()
     }
     SlidingDigits {

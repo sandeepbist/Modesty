@@ -39,15 +39,16 @@ Singleton {
     readonly property string iconFont: "Material Symbols Rounded"
     readonly property bool reducedMotion: Quickshell.env("MODESTY_REDUCED_MOTION") === "1" || Preferences.motion === "instant"
     readonly property bool modernLockMotion: !reducedMotion && Preferences.lockScreenStyle === "modern"
-    readonly property int lockTransitionDuration: reducedMotion ? 0
-        : modernLockMotion ? Math.round(Preferences.modernLockDuration / Preferences.motionSpeed) : Preferences.lockDuration
+    readonly property int lockTransitionDuration: duration(modernLockMotion ? Preferences.modernLockDuration : Preferences.lockDuration)
     readonly property int lockReturnLead: modernLockMotion ? Math.round(50 / Preferences.motionSpeed) : 0
     readonly property int lockReboundDuration: modernLockMotion && Preferences.lockRebound ? Math.round(90 / Preferences.motionSpeed) : 0
     readonly property int lockDesktopFade: modernLockMotion ? Math.round(90 / Preferences.motionSpeed) : 0
     readonly property int lockDepartureDuration: lockReturnLead + lockTransitionDuration + lockReboundDuration + lockDesktopFade
-    readonly property real panelSpringFrequency: 4.1
-    readonly property real panelDepthFrequency: 3.65
-    readonly property real panelSpringDamping: Preferences.motion === "gentle" ? .81 : .77
+    readonly property bool gentle: Preferences.motion === "gentle"
+    // Width leads depth on expansion. Reverse the order on collapse.
+    readonly property real panelSpringFrequency: gentle ? 4.25 : 4.65
+    readonly property real panelDepthFrequency: gentle ? 3.8 : 4.1
+    readonly property real panelSpringDamping: gentle ? .75 : .68
     function smoothStep(progress: real): real {
         const t = Math.max(0, Math.min(1, progress));
         return t * t * (3 - 2 * t);
@@ -58,9 +59,10 @@ Singleton {
         const compression = minimum - value;
         return Math.min(maximum, elastic ? minimum - travel * compression / (travel + compression) : minimum);
     }
-    readonly property int animFast: reducedMotion ? 0 : Math.round(140 / Preferences.motionSpeed)
-    readonly property int animMedium: reducedMotion ? 0 : Math.round(240 / Preferences.motionSpeed)
-    readonly property int animSlow: reducedMotion ? 0 : Math.round(380 / Preferences.motionSpeed)
-    readonly property int morphDuration: reducedMotion ? 0 : Preferences.motion === "gentle" ? Math.round(380 / Preferences.motionSpeed) : Math.round(300 / Preferences.motionSpeed)
-    readonly property int collapseDuration: reducedMotion ? 0 : Preferences.motion === "gentle" ? Math.round(320 / Preferences.motionSpeed) : Math.round(250 / Preferences.motionSpeed)
+    function duration(ms: real): int { return reducedMotion ? 0 : Math.round(ms / Preferences.motionSpeed); }
+    readonly property int animFast: duration(140)
+    readonly property int animMedium: duration(240)
+    readonly property int animSlow: duration(380)
+    readonly property int morphDuration: duration(gentle ? 330 : 285)
+    readonly property int collapseDuration: duration(gentle ? 275 : 230)
 }

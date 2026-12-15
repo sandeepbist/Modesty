@@ -48,8 +48,8 @@ Item {
             id:word;required property var model
             property bool mounted:false
             x:model.x;y:model.y;width:model.w;height:root.lineSize
-            Behavior on x {enabled:word.mounted&&root.animate&&!Tokens.reducedMotion;SmoothedAnimation {velocity:-1;duration:140;reversingMode:SmoothedAnimation.Immediate}}
-            Behavior on y {enabled:word.mounted&&root.animate&&!Tokens.reducedMotion;SmoothedAnimation {velocity:-1;duration:160;reversingMode:SmoothedAnimation.Immediate}}
+            Behavior on x {enabled:word.mounted&&root.animate&&!Tokens.reducedMotion;SmoothedAnimation {velocity:-1;duration:Tokens.duration(140);reversingMode:SmoothedAnimation.Immediate}}
+            Behavior on y {enabled:word.mounted&&root.animate&&!Tokens.reducedMotion;SmoothedAnimation {velocity:-1;duration:Tokens.duration(160);reversingMode:SmoothedAnimation.Immediate}}
             function arrive():void {if(root.animate&&!Tokens.reducedMotion){reveal.restart();rise.restart();}}
             Component.onCompleted:{mounted=true;arrive();}
             PanelText {
@@ -58,8 +58,8 @@ Item {
                 onTextChanged:if(word.mounted)word.arrive()
                 transform:Translate {id:lift;y:0}
             }
-            OpacityAnimator {id:reveal;target:label;from:.35;to:1;duration:140;easing.type:Easing.OutCubic}
-            NumberAnimation {id:rise;target:lift;property:"y";from:2;to:0;duration:160;easing.type:Easing.OutCubic}
+            OpacityAnimator {id:reveal;target:label;from:.35;to:1;duration:Tokens.duration(140);easing.type:Easing.OutCubic}
+            NumberAnimation {id:rise;target:lift;property:"y";from:2;to:0;duration:Tokens.duration(160);easing.type:Easing.OutCubic}
         }
     }
 }

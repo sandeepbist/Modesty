@@ -16,6 +16,7 @@ FocusScope {
     readonly property bool compact: width + Preferences.innerPadding * 2 < 580
     readonly property bool listVisible: Notes.libraryOpen && (!compact || !showEditor)
     readonly property bool editorVisible: !Notes.libraryOpen || !compact || showEditor
+    FrameSpring {id:libraryMotion;owner:root;targetValue:root.listVisible?1:0;minimumValue:0;positionTolerance:.001}
     property bool showEditor: false
     property bool syncing: false
     property bool initialized: false
@@ -194,6 +195,8 @@ FocusScope {
                 Layout.fillHeight: true; Layout.fillWidth: root.compact; Layout.preferredWidth: root.compact ? root.width : 240
                 Layout.maximumWidth: root.compact ? Infinity : 240
                 visible: root.listVisible; enabled: visible && root.interactive; spacing: 8
+                opacity: libraryMotion.progress
+                transform: Translate { x: -16 * (1-libraryMotion.value) }
                 TextField {
                     id: searchField; objectName: "notesSearch"
                     cursorDelegate:InputCaret {editor:searchField}
@@ -218,7 +221,13 @@ FocusScope {
                             background: Rectangle {
                                 radius: 6; color: Theme.withAlpha(Theme.text, categoryTab.pressed ? .06 : categoryTab.hovered ? .03 : 0)
                                 border.width: categoryTab.activeFocus ? 1 : 0; border.color: Theme.accent
-                                Rectangle {anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter; width: categoryTab.contentItem.implicitWidth; height: 2; radius: 1; color: Theme.accent; visible: root.category === categoryTab.modelData.id}
+                                Behavior on color { ColorAnimation { duration: Tokens.animFast } }
+                                Rectangle {
+                                    anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter
+                                    width: root.category === categoryTab.modelData.id ? categoryTab.contentItem.implicitWidth : 0
+                                    height: 2; radius: 1; color: Theme.accent
+                                    Behavior on width { NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
+                                }
                             }
                             HoverHandler {cursorShape: Qt.PointingHandCursor}
                         }
@@ -269,6 +278,15 @@ FocusScope {
             Item {
                 id: editorPane
                 Layout.fillWidth: true; Layout.fillHeight: true; visible: root.editorVisible; enabled: visible && root.interactive && !root.deleteId
+                // Follow the editor's center across the single and split layouts.
+                FrameSpring {
+                    id: editorMotion
+                    owner: editorPane
+                    targetValue: editorPane.x + (editorPane.width - editorPane.parent.width) / 2
+                    frequency: Tokens.panelSpringFrequency
+                    dampingRatio: Tokens.panelSpringDamping
+                }
+                transform: Translate { x: editorMotion.value - editorMotion.targetValue }
                 ColumnLayout {anchors.fill: parent; spacing: root.shortViewport?8:16
                     TextField {
                         id: titleField; objectName: "notesTitle"; Layout.fillWidth: true; implicitHeight: 32
@@ -329,6 +347,8 @@ FocusScope {
         id: overflow; objectName: "notesOverflow"
         popupType: Popup.Item
         scale: Preferences.uiScale
+        enter:Transition {NumberAnimation {property:"opacity";from:0;to:1;duration:Tokens.animFast;easing.type:Easing.OutCubic}}
+        exit:Transition {NumberAnimation {property:"opacity";to:0;duration:Tokens.duration(90);easing.type:Easing.InQuad}}
         x: Math.max(0, root.width - Math.max(0, 24 - Preferences.innerPadding) - width); y: Math.max(0, 24 - Preferences.innerPadding) + 40; width: Math.min(210, root.width)
         height: Math.min(implicitHeight, Math.max(64, root.viewportHeight - y))
         modal: true; closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -348,7 +368,10 @@ FocusScope {
         NoteAction {text: "Talk to Luma"; enabled: !Preferences.preview && Preferences.lumaVoice && !Luma.busy && !Voice.active; onTriggered: root.talk()}
     }
     Rectangle {
-        anchors.fill: parent; z: 10; visible: !!root.deleteId; enabled: visible && root.interactive
+        anchors.fill: parent; z: 10; visible: !!root.deleteId || opacity > 0; enabled: !!root.deleteId && root.interactive
+        opacity: confirmation.progress
+        scale: .97 + .03 * confirmation.value
+        FrameSpring {id:confirmation;owner:root;targetValue:root.deleteId?1:0;minimumValue:0;positionTolerance:.001}
         radius: 12; color: Theme.bgSolid; border.width: 1; border.color: Theme.withAlpha(Theme.red, .35)
         MouseArea {anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: event => event.accepted = true}
         ColumnLayout {anchors.centerIn: parent; width: Math.min(320, parent.width - 32); spacing: 14

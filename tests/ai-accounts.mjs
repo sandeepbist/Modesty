@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -101,7 +101,8 @@ assert.equal(dashboard.threads[0].accountId, 'main');
 assert.equal(writes.length, 2, 'Never resubmit a switch after a missing acknowledgement');
 
 outcome = 'lost acknowledgement';
-dashboard = await syncDashboard('switch', 'work', 'backup', rpc, shell);
+let snapshotReads = 0;
+dashboard = await syncDashboard('switch', 'work', 'backup', rpc, async () => ++snapshotReads <= 2 ? snapshot : current);
 assert.match(dashboard.notice, /Thread switched to backup/);
 assert.equal(writes.length, 3);
 current = snapshot;
@@ -226,18 +227,32 @@ assert.equal(dashboard.activeAccountId, 'main', 'Resume once Codex reports headr
 
 allowDefaultWrite = false;
 const rejected = routingWrites.length;
-dashboard = await syncDashboard('switch-global', '', 'backup', routingRpc, routingShell);
+const cliSwitches = [];
+const selectCli = (id, confirmed) => {
+  assert.equal(confirmed.settings.defaultModelSelection.instanceId, id);
+  cliSwitches.push(id);
+};
+dashboard = await syncDashboard('switch-global', '', 'backup', routingRpc, routingShell, {}, selectCli);
 assert.match(dashboard.error, /did not confirm the new default/);
 assert.equal(routingWrites.length, rejected + 1, 'Never move threads before the default is confirmed');
+assert.deepEqual(cliSwitches, [], 'A rejected T3 switch leaves the terminal on its previous login');
 allowDefaultWrite = true;
-dashboard = await syncDashboard('switch-global', '', 'isolated', routingRpc, routingShell);
+const beforeSwitch = structuredClone(routingConfig);
+let configReads = 0;
+dashboard = await syncDashboard('switch-global', '', 'isolated', async (method, payload) =>
+  method === 'server.getConfig' && ++configReads === 2 ? beforeSwitch : routingRpc(method, payload), routingShell, {}, selectCli);
 assert.equal(dashboard.activeAccountId, 'isolated');
+assert.deepEqual(cliSwitches, ['isolated'], 'Wait for confirmation before changing the terminal once');
+assert.equal(routingWrites.length, rejected + 2, 'Retry reads only');
 assert(routingThreads.every(t => t.providerInstanceId !== 'isolated'), 'Leave incompatible histories on their original providers');
 routingThreads = Array.from({ length: 30 }, (_, index) => ({ ...thread, id: `batch-${index}`,
   updatedAt: new Date(1000 * index).toISOString() }));
 routingThreads.push({ ...thread, id: 'still-running', status: 'running' });
 const beforeBatch = routingWrites.length;
-dashboard = await syncDashboard('switch-global', 'batch-0', 'backup', routingRpc, routingShell);
+const beforeMoves = structuredClone(routingThreads);
+let batchReads = 0;
+dashboard = await syncDashboard('switch-global', 'batch-0', 'backup', routingRpc,
+  async full => ++batchReads === 3 ? { threads: beforeMoves } : routingShell(full));
 const batchOrder = routingWrites.slice(beforeBatch + 1).map(([, payload]) => payload.threadId);
 assert.deepEqual(batchOrder.slice(0, 3), ['batch-0', 'batch-29', 'batch-28'], 'Prioritize the selected and most recent threads');
 assert.equal(batchOrder.length, 30, 'Switch all idle threads within the request when possible');
@@ -255,6 +270,10 @@ try {
 const { createInterface } = require('node:readline');
 const { mkdirSync, writeFileSync } = require('node:fs');
 const { basename, join } = require('node:path');
+if (!process.argv.includes('app-server')) {
+  console.log(JSON.stringify({home: process.env.CODEX_HOME, sqliteHome: process.env.CODEX_SQLITE_HOME, args: process.argv.slice(2)}));
+  process.exit(0);
+}
 const send = frame => console.log(JSON.stringify(frame));
 let queuedAccount;
 createInterface({ input: process.stdin }).on('line', line => {
@@ -270,9 +289,16 @@ createInterface({ input: process.stdin }).on('line', line => {
   const home = basename(process.env.CODEX_HOME);
   if (method === 'account/read') {
     if (process.env.CODEX_ACCESS_TOKEN) process.exit(2);
+    if (home === 'quota-backup') writeFileSync(join(process.env.CODEX_SQLITE_HOME || process.env.CODEX_HOME, 'turn_metadata_1.sqlite'), 'fixture');
     const email = home.startsWith('quota-') ? home + '@example.test' : 'new@example.test';
     const reply = { id, result: { account: { type: 'chatgpt', email, planType: 'plus' } } };
-    if (home === 'quota-main') queuedAccount = reply;
+    if (home === 'quota-main') {
+      queuedAccount = reply;
+      setTimeout(() => {
+        if (queuedAccount) send(queuedAccount);
+        queuedAccount = null;
+      }, 50);
+    }
     else send(reply);
   }
   if (method === 'account/rateLimits/read') {
@@ -281,6 +307,7 @@ createInterface({ input: process.stdin }).on('line', line => {
       secondary: { usedPercent: 56, windowDurationMins: 10080, resetsAt: 2000040000 },
     }, rateLimitResetCredits: { availableCount: 1, credits: [{ status: 'available', expiresAt: 2000001000 }] } } });
     if (queuedAccount) send(queuedAccount);
+    queuedAccount = null;
   }
 });
 `, { mode: 0o700 });
@@ -308,6 +335,7 @@ createInterface({ input: process.stdin }).on('line', line => {
   const enrolled = providerInstances[id];
   assert.equal(enrolled.displayName, 'new@example.test');
   assert.equal(enrolled.config.homePath, sharedHome);
+  assert.deepEqual(enrolled.environment, [{ name: 'CODEX_SQLITE_HOME', value: sharedHome, sensitive: false }]);
   assert.equal(statSync(join(enrolled.config.shadowHomePath, 'auth.json')).mode & 0o777, 0o600);
   const connected = makeAccount(id);
   Object.assign(connected.auth, { email: 'NEW@example.test', workspaceId: 'new-workspace' });
@@ -327,6 +355,7 @@ createInterface({ input: process.stdin }).on('line', line => {
 
   const userdata = join(temporary, 'userdata');
   mkdirSync(userdata);
+  for (const directory of ['quota-main', 'quota-backup']) mkdirSync(join(temporary, directory));
   const preset = (home, shadowHomePath) => ({ driver: 'codex', config: { binaryPath: codex,
     homePath: join(temporary, home), shadowHomePath } });
   writeFileSync(join(userdata, 'settings.json'), JSON.stringify({ defaultModelSelection: { instanceId: 'backup' }, providerInstances: {
@@ -335,8 +364,15 @@ createInterface({ input: process.stdin }).on('line', line => {
     denied: { ...preset('quota-denied'), usageAccess: 'denied' },
     disabled: { ...preset('quota-disabled'), enabled: false }
   } }));
+  const localBin = join(temporary, '.local', 'bin');
+  mkdirSync(localBin, { recursive: true });
+  const cli = join(localBin, 'codex');
+  symlinkSync(codex, cli);
+  const env = { ...process.env, HOME: temporary, XDG_STATE_HOME: join(temporary, 'state') };
+  delete env.CODEX_HOME;
+  delete env.CODEX_SQLITE_HOME;
   const disconnected = (action, options = {}, account = '') => execFileSync(process.execPath, [linked, action, '', account, JSON.stringify(options)], {
-    env: { ...process.env, T3CODE_HOME: temporary, CODEX_ACCESS_TOKEN: 'ignored-fixture-token' },
+    env: { ...env, T3CODE_HOME: temporary, CODEX_ACCESS_TOKEN: 'ignored-fixture-token' },
     encoding: 'utf8', timeout: 15000,
   });
   for (const action of ['status', 'refresh']) {
@@ -353,18 +389,37 @@ createInterface({ input: process.stdin }).on('line', line => {
     assert.equal(result.accounts[0].resetCredits, 1);
     assert.equal(result.accounts[0].resetCreditExpiresAt, 2000001000);
   }
+  assert.deepEqual(readdirSync(join(temporary, 'quota-backup')), [], 'Quota checks leave the shadow home ready for T3 links');
+  assert.deepEqual(readdirSync(join(temporary, 'quota-main')), ['turn_metadata_1.sqlite']);
   assert.match(JSON.parse(disconnected('switch-global')).error, /Open T3 Code/);
-  assert.deepEqual(JSON.parse(disconnected('switch-global', {}, 'backup')), { waitingForT3: true });
+  assert.deepEqual(JSON.parse(disconnected('switch-global', {}, 'backup')), { waitingForT3: true, cliAccountId: '' });
+  const launcher = fileURLToPath(new URL('../scripts/modesty-codex', import.meta.url));
+  execFileSync('python3', [launcher, '--install'], { env });
+  const offline = JSON.parse(disconnected('switch-global', {}, 'backup'));
+  assert.equal(offline.waitingForT3, true);
+  assert.equal(offline.cliAccountId, 'backup', 'Switching with T3 closed selects the terminal account immediately');
+  const launch = overrides => JSON.parse(execFileSync(cli, ['login', 'status'], { env: { ...env, ...overrides }, encoding: 'utf8' }));
+  assert.deepEqual(launch(), { home: join(temporary, 'quota-backup'), sqliteHome: join(temporary, 'quota-main'),
+    args: ['-c', 'cli_auth_credentials_store="file"', 'login', 'status'] });
+  const legacyShadow = enrolled.config.shadowHomePath;
+  symlinkSync(join(temporary, 'quota-main', 'config.toml'), join(legacyShadow, 'config.toml'));
+  assert.equal(launch({ CODEX_HOME: legacyShadow, T3CODE_HOME: temporary }).sqliteHome, join(temporary, 'quota-main'));
+  assert.equal(launch({ CODEX_HOME: legacyShadow, T3CODE_HOME: temporary, CODEX_SQLITE_HOME: sharedHome }).sqliteHome, sharedHome);
+  assert.deepEqual(launch({ CODEX_HOME: join(temporary, 'explicit') }), { home: join(temporary, 'explicit'), args: ['login', 'status'] });
+  assert.match(JSON.parse(disconnected('switch-global', {}, 'disabled')).error, /ChatGPT account/);
+  assert.equal(launch().home, join(temporary, 'quota-backup'));
+  unlinkSync(cli);
+  symlinkSync(codex, cli);
+  assert.equal(JSON.parse(disconnected('switch-global', {}, 'codex')).cliAccountId, 'codex');
+  assert.deepEqual(launch(), { home: join(temporary, 'quota-main'), args: ['login', 'status'] });
+  assert.equal(JSON.parse(disconnected('switch-global', { applyQueued: true }, 'backup')).cliAccountId, 'codex');
   const progress = disconnected('refresh', { progress: true }).trim().split('\n').map(line => JSON.parse(line));
   const final = progress.pop();
   assert.equal(final.standalone, true);
   assert.deepEqual(progress.map(frame => frame.quotaReading.id).sort(), ['backup', 'codex']);
   assert(progress.every(frame => frame.quotaReading.windows.length === 2));
-  const localBin = join(temporary, '.local', 'bin');
-  mkdirSync(localBin, { recursive: true });
-  symlinkSync(codex, join(localBin, 'codex'));
   const cliOnly = JSON.parse(execFileSync(process.execPath, [linked, 'status'], {
-    env: { ...process.env, HOME: temporary, T3CODE_HOME: join(temporary, 'no-t3'), CODEX_HOME: join(temporary, 'quota-cli') },
+    env: { ...env, T3CODE_HOME: join(temporary, 'no-t3'), CODEX_HOME: join(temporary, 'quota-cli') },
     encoding: 'utf8', timeout: 15000,
   }));
   assert.equal(cliOnly.standalone, true);

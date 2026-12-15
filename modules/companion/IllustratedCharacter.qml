@@ -65,7 +65,7 @@ Item {
     onFrameChanged:{
         previousFrame=displayedFrame;displayedFrame=frame;
         frameMotion.stop();frameBlend=1;
-        if(moving&&atlasFor(pose.sheet).status===Image.Ready&&atlasFor(previousPose.sheet).status===Image.Ready){frameBlend=0;frameMotion.duration=Math.min(85,(timeline[step]?.[1]||115)*.75);frameMotion.start();}
+        if(moving&&atlasFor(pose.sheet).status===Image.Ready&&atlasFor(previousPose.sheet).status===Image.Ready){frameBlend=0;frameMotion.duration=Tokens.duration(Math.min(85,(timeline[step]?.[1]||115)*.75));frameMotion.start();}
     }
     NumberAnimation {id:frameMotion;target:root;property:"frameBlend";to:1;duration:85;easing.type:Easing.InOutSine}
     function start(name,repeat):void {
@@ -73,7 +73,7 @@ Item {
         const fallback={arrival:"wave",greeting:"wave",departure:"glance",thinking:"idle",writing:"typing",reading:"watching",success:"happy",uncertain:"glance",playful:"wink",attentive:"glance",acknowledge:"glance",encourage:"happy"};
         timeline=sequences[!richAnimations&&fallback[name]?fallback[name]:name]||sequences.idle;
         frame=timeline[0][0];
-        if(moving){beat.interval=timeline[0][1];beat.start();}
+        if(moving){beat.interval=Tokens.duration(timeline[0][1]);beat.start();}
     }
     function settleMood():void {
         ambient.stop();
@@ -108,7 +108,7 @@ Item {
                 }
             }
             root.frame=root.timeline[root.step][0];
-            interval=root.timeline[root.step][1];
+            interval=Tokens.duration(root.timeline[root.step][1]);
             if(root.moving)restart();
         }
     }

@@ -1,25 +1,99 @@
-import { spawn } from 'node:child_process';
-import { access, constants, readFile } from 'node:fs/promises';
+import { execFileSync, spawn } from 'node:child_process';
+import { access, constants, mkdir, mkdtemp, readFile, readlink, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
 import { chatGptEmail, codexProviders } from './ai-account-routing.mjs';
 
 function homePath(path) {
   return typeof path === 'string' ? path.trim().replace(/^~(?=\/|$)/, homedir()) : '';
 }
 
-export async function readCodexProviders(base, live, onReading) {
-  let settings = live?.settings ?? {};
-  let standaloneHome;
-  if (!live) {
-    try {
-      settings = JSON.parse(await readFile(join(base, 'userdata', 'settings.json'), 'utf8'));
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw new Error('Could not read saved Codex account settings.');
-      standaloneHome = homePath(process.env.CODEX_HOME);
-    }
+async function savedSettings(base) {
+  try {
+    return JSON.parse(await readFile(join(base, 'userdata', 'settings.json'), 'utf8'));
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw new Error('Could not read saved Codex account settings.');
   }
+}
+
+function codexHome(provider, config, fallback) {
+  const shadow = homePath(provider?.runtimePaths?.shadowHomePath ?? config?.shadowHomePath);
+  const group = provider?.continuation?.groupKey;
+  const shared = group?.startsWith('codex:home:') ? group.slice('codex:home:'.length) : '';
+  const directory = homePath(provider?.runtimePaths?.homePath ?? config?.homePath)
+    || shared || fallback || join(homedir(), '.codex');
+  // New Codex versions can create databases before T3 has linked their filenames.
+  return { directory: resolve(homedir(), shadow || directory), fileAuth: !!shadow,
+    sqliteHome: shadow ? resolve(homedir(), directory) : undefined };
+}
+
+const cliState = () => join(process.env.XDG_STATE_HOME || join(homedir(), '.local', 'state'), 'modesty');
+const cliSelection = 'codex-cli.json';
+const installedCodex = () => join(homedir(), '.local', 'bin', 'codex');
+
+export async function cliLauncherInstalled(restore = false) {
+  const command = installedCodex();
+  const target = await readlink(command).catch(() => '');
+  if (basename(target) === 'modesty-codex') return true;
+  // A standalone update can replace the launcher. Only reattach a previously
+  // selected installation when both links still point to the exact same CLI.
+  if (!restore || !target || target !== await readlink(command + '.modesty-original').catch(() => '')) return false;
+  if (!await access(join(cliState(), cliSelection)).then(() => true, () => false)) return false;
+  try {
+    execFileSync(fileURLToPath(new URL('./modesty-codex', import.meta.url)), ['--install'], { stdio: 'ignore', timeout: 3000 });
+    return true;
+  } catch {
+    throw new Error('Could not reconnect the Codex launcher. Check the standalone CLI installation.');
+  }
+}
+
+export async function cliAccountId() {
+  try {
+    const { accountId } = JSON.parse(await readFile(join(cliState(), cliSelection), 'utf8'));
+    if (typeof accountId === 'string') return accountId;
+  } catch { /* Plain Codex starts in the default home until a profile is selected. */ }
+  return 'codex';
+}
+
+export async function selectCliAccount(base, accountId, confirmed) {
+  const settings = confirmed?.settings ?? await savedSettings(base);
+  const preset = { codex: { driver: 'codex' }, ...settings?.providerInstances }[accountId];
+  if (preset?.driver !== 'codex' || preset.enabled === false) throw new Error('Choose a connected ChatGPT account.');
+  const provider = codexProviders(confirmed).find(p => p.instanceId === accountId);
+  const home = codexHome(provider, preset.config, settings ? '' : homePath(process.env.CODEX_HOME));
+  if (confirmed) {
+    if (settings.defaultModelSelection?.instanceId !== accountId || provider?.auth?.status !== 'authenticated'
+        || provider.auth.type !== 'chatgpt' || !provider.enabled || !provider.installed) {
+      throw new Error('T3 Code could not confirm this ChatGPT login.');
+    }
+  } else {
+    const binary = await codexBinary();
+    const signedIn = await withCodex(binary, home, AbortSignal.timeout(10000), async ({ request }) => {
+      const { result } = await request('account/read', { refreshToken: false });
+      return result?.account?.type === 'chatgpt';
+    }).catch(() => false);
+    if (!signedIn) throw new Error('Codex CLI could not confirm this ChatGPT login.');
+  }
+
+  const state = cliState();
+  await mkdir(state, { recursive: true, mode: 0o700 });
+  const temp = await mkdtemp(join(state, '.codex-cli-'));
+  try {
+    const file = join(temp, cliSelection);
+    await writeFile(file, JSON.stringify({ accountId, ...home }), { mode: 0o600 });
+    await rename(file, join(state, cliSelection));
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+}
+
+export async function readCodexProviders(base, live, onReading) {
+  const saved = live ? live.settings ?? {} : await savedSettings(base);
+  const settings = saved ?? {};
+  const standaloneHome = saved ? '' : homePath(process.env.CODEX_HOME);
   const presets = { codex: { driver: 'codex' }, ...settings.providerInstances };
   const entries = live ? codexProviders(live) : Object.entries(presets)
     .filter(([, preset]) => preset?.driver === 'codex' && preset.enabled !== false)
@@ -31,15 +105,11 @@ export async function readCodexProviders(base, live, onReading) {
     }
     if (provider.enabled === false || provider.auth?.subscriptionSharing) return { ...provider, usageLimits: null };
     const config = preset?.config;
-    const shadow = homePath(provider.runtimePaths?.shadowHomePath ?? config?.shadowHomePath);
-    const group = provider.continuation?.groupKey;
-    const shared = group?.startsWith('codex:home:') ? group.slice('codex:home:'.length) : '';
-    const directory = shadow || homePath(provider.runtimePaths?.homePath ?? config?.homePath)
-      || shared || standaloneHome || join(homedir(), '.codex');
+    const home = codexHome(provider, config, standaloneHome);
     const unavailable = { ...provider, usageLimits: null };
     try {
       const binary = await codexBinary(config);
-      return await withCodex(binary, directory, !!shadow, AbortSignal.timeout(10000), async ({ requestAll }) => {
+      return await withCodex(binary, home, AbortSignal.timeout(10000), async ({ requestAll }) => {
         const [{ result }, { result: quota }] = await requestAll([
           ['account/read', { refreshToken: false }],
           ['account/rateLimits/read', {}],
@@ -95,12 +165,14 @@ function isoTime(seconds) {
 export async function codexBinary(config) {
   const configured = config?.setupMode !== 'managed' && homePath(config?.binaryPath);
   if (configured && configured !== 'codex') return configured;
-  const local = join(homedir(), '.local', 'bin', 'codex');
+  const local = installedCodex();
   return access(local, constants.X_OK).then(() => local, () => 'codex');
 }
 
-export async function withCodex(binary, directory, fileAuth, signal, work) {
+export async function withCodex(binary, { directory, fileAuth, sqliteHome }, signal, work) {
   const env = { ...process.env, CODEX_HOME: directory };
+  if (sqliteHome) env.CODEX_SQLITE_HOME = sqliteHome;
+  else if (fileAuth || directory !== process.env.CODEX_HOME) delete env.CODEX_SQLITE_HOME;
   delete env.OPENAI_API_KEY;
   delete env.CODEX_API_KEY;
   delete env.CODEX_ACCESS_TOKEN;

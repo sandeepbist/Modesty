@@ -10,7 +10,8 @@ Singleton {
     property var state:null
     property string operation:""
     property string error:""
-    readonly property bool privateReady:available&&state!==null&&state.enabled&&state.loaded&&state.supported&&state.inputProtocol===1
+    readonly property bool captureReady:available&&state!==null&&state.enabled&&state.loaded&&state.supported
+    readonly property bool privateReady:captureReady&&state.inputProtocol===1
     property string inputDestination:"closed"
     property double generation:0
     property double revision:0
@@ -32,9 +33,16 @@ Singleton {
         if(operation==="disable")return "Disabling privacy. Stop sharing until this finishes…";
         if(operation==="status")return "Checking saved setting and active protection…";
         if(state===null)return "Protection status is unknown. Refresh to check.";
-        if(!state.supported)return state.enabled?"Saved on, but this session is unsupported. Protection is not verified. You can turn it off.":"Unavailable on this session. This experimental feature requires a supported desktop version.";
-        if(state.enabled&&state.loaded&&state.inputProtocol!==1)return "Saved on, but private interaction is unavailable. Stop sharing, then turn this setting off and on to upgrade.";
-        if(state.enabled&&state.loaded)return "Active. Luma is hidden from supported screen sharing. Click Luma to type, click elsewhere to return typing, and press Escape to close.";
+        if(!state.supported){
+            const detail=state.currentBuild&&state.supportedBuilds.length
+                ?"Hyprland build "+state.currentBuild.slice(0,12)+" is unsupported. Supported builds: "+state.supportedBuilds.map(build=>build.slice(0,12)).join(", ")+"."
+                :"This experimental feature requires a supported Hyprland build.";
+            return state.enabled?"Saved on, but protection is unverified. You can turn it off. "+detail:detail;
+        }
+        if(captureReady&&Preferences.lumaPrivateTyping&&!privateReady)return "Screen Hide is active. Turn off private typing to open Luma with normal focus, or reload Screen Hide after sharing.";
+        if(captureReady)return Preferences.lumaPrivateTyping
+            ?"Active. Click Luma to type here. Click elsewhere to return typing. Press Escape to close."
+            :"Active. Luma is hidden from supported screen sharing and uses normal keyboard focus.";
         if(state.enabled)return "Saved on, but protection is inactive. Stop sharing, then turn it off and on again.";
         if(state.loaded)return "Saved off, but protection is still loaded. Stop sharing and check your session.";
         return "Off. Luma remains visible in screen sharing.";
@@ -70,7 +78,9 @@ Singleton {
             try {
                 const data=JSON.parse(output.text);
                 if(data!==null&&typeof data.enabled==="boolean"&&typeof data.loaded==="boolean"&&typeof data.supported==="boolean")
-                    next={enabled:data.enabled,loaded:data.loaded,supported:data.supported,inputProtocol:data.inputProtocol===1?1:0};
+                    next={enabled:data.enabled,loaded:data.loaded,supported:data.supported,inputProtocol:data.inputProtocol===1?1:0,
+                        currentBuild:typeof data.currentBuild==="string"?data.currentBuild:"",
+                        supportedBuilds:Array.isArray(data.supportedBuilds)?data.supportedBuilds.filter(build=>typeof build==="string"):[]};
             }catch(e){}
         }
         state=next;
@@ -80,7 +90,7 @@ Singleton {
         if(next===null&&CanvasState.pendingOpen){SystemInfo.error=error;CanvasState.close("protection-loss");}
     }
     function openPrivate(identity,monitor=""):void {
-        if(!privateReady){failPrivate("Private Luma is unavailable. "+status);return;}
+        if(!privateReady||!Preferences.lumaPrivateTyping){failPrivate("Private typing is unavailable. "+status);return;}
         if(monitor)monitorName=monitor;
         if(identity!==generation)inputDestination="closed";
         generation=identity;revision=0;wantsInput=true;
@@ -151,8 +161,10 @@ Singleton {
     Timer {interval:500;repeat:true;running:root.available&&!root.busy&&root.state!==null&&root.state.enabled&&root.state.supported&&!root.state.loaded&&root.startupChecks<12;
         onTriggered:{root.startupChecks++;root.start("status");}
     }
-    Timer {interval:750;repeat:true;running:root.wantsInput;onTriggered:{
-        if(!inputWorker.running&&root.pendingInput===null){root.pendingInput={action:"status",generation:root.generation};root.pumpInput();}
+    Timer {interval:750;repeat:true;running:root.wantsInput||(CanvasState.opened&&CanvasState.protectedSession&&!CanvasState.privateSession);onTriggered:{
+        if(root.wantsInput){
+            if(!inputWorker.running&&root.pendingInput===null){root.pendingInput={action:"status",generation:root.generation};root.pumpInput();}
+        }else if(root.available&&!root.busy)root.start("status");
     }}
     Process {
         id:inputWorker

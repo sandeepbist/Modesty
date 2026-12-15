@@ -25,7 +25,7 @@ ShellRoot {
   property bool fullscreen:false
   readonly property bool hiddenByFullscreen:captureActive || fullscreen
   GUARDS
-  Island.IslandSurface {id:surface;availableWidth:1000;availableHeight:700;SURFACE_VISIBLE}
+  Island.IslandSurface {id:surface;availableWidth:1000;availableHeight:700;nativeClockPressed:drop.clockPressed;SURFACE_VISIBLE}
   MASK
  }
  Native.DropTarget {id:drop;sourceIsland:root;visible:!Session.locked&&!Session.secure&&!root.hiddenByFullscreen&&surface.visible}
@@ -34,7 +34,7 @@ ShellRoot {
  function regionContains(region,item){if(!region.item)return false;const p=item.mapToItem(region.item,item.width/2,item.height/2);return p.x>=0&&p.y>=0&&p.x<region.item.width&&p.y<region.item.height;}
  function walk(item){let a=[item];for(const c of item.children||[])a=a.concat(walk(c));return a;}
  Component.onCompleted:{Preferences.motion="instant";Preferences.barHeight=35;Preferences.uiScale=.9;IslandState.restingMode=IslandState.Dock;}
- Timer {interval:100;running:true;repeat:true;onTriggered:{try{
+ Timer {id:checks;interval:100;running:true;repeat:true;onTriggered:{try{
   if(phase===0){
    check(drop.interactive,"Dock clock overlay unavailable");
    check(drop.liveBox.width<=Math.ceil((surface.clockHitRegion.width+12)*Preferences.uiScale),"Drop overlay steals dock controls");
@@ -63,6 +63,34 @@ ShellRoot {
    check(surface.visible&&!root.inputAllowed&&!root.mask.item,"Secure compositor still owns input");
    Session.secure=false;Session.unlocking=false;
    check(surface.visible&&root.inputAllowed&&root.mask.item,"Unlock replaced the prepared surface");
+   checks.stop();
+   IslandState.restingMode=IslandState.Pills;input.wait(40);
+   const hit=drop.contentItem,clock=surface.clockStage,status=surface.controlStage;
+   Preferences.motion="gentle";
+   const width=clock.inputRegion.width;
+   input.mousePress(hit,hit.width/2,14);input.wait(110);
+   check(clock.visualWidth<clock.width&&clock.visualHeight<clock.height&&clock.inputRegion.width===width,"Press changes the hit box or misses the native clock");
+   input.wait(450);input.mouseRelease(hit,hit.width/2,14);input.wait(520);
+   check(IslandState.restingMode===IslandState.Dock&&!IslandState.menuOpen,"Clock hold did not enter dock exactly once");
+   FocusTimer.loaded=false;FocusTimer.duration=1200;FocusTimer.remaining=600;
+   const controls=input.findChild(surface,"controlsDockHit"),start=controls.x;
+   FocusTimer.phase="paused";
+   check(controls.x===start,"Starting a timer moved the dock controls before the first frame");
+   input.tryVerify(()=>controls.x>start&&surface.dockActivityWidth<Activities.width,350);
+   const displaced=controls.x;FocusTimer.phase="idle";
+   check(controls.x===displaced,"Cancelling the timer snapped dock controls");
+   input.tryVerify(()=>controls.x===start,750);
+   input.mousePress(hit,hit.width/2,14);input.wait(540);input.mouseRelease(hit,hit.width/2,14);input.wait(530);
+   check(IslandState.restingMode===IslandState.Pills&&!IslandState.menuOpen,"Dock clock hold did not restore pills");
+   const orb=status.width;FocusTimer.phase="paused";
+   check(status.width===orb&&status.targetWidth>orb,"Timer jumped directly to full width");
+   input.tryVerify(()=>status.width>orb&&status.width<status.targetWidth,350);
+   Preferences.motion="instant";FocusTimer.phase="idle";input.wait(50);
+   input.mousePress(status,status.width/2,17);input.wait(100);
+   check(status.visualWidth===status.width,"Instant mode kept press animation");
+   input.wait(460);input.mouseRelease(status,status.width/2,17);
+   check(IslandState.menu==="sound","Status hold did not open sound exactly once");IslandState.closeMenu();input.wait(40);
+   input.mouseClick(hit,hit.width/2,14);check(IslandState.menu==="clock","Short clock click lost after hold");
    console.log("DOCK INPUT PASS");Qt.quit();
   }
   phase++;

@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
+import qs.components
 import qs.services
 
 // Hyprland initially enters a drag at the native surface's centre. Reserve the
@@ -9,6 +10,7 @@ PanelWindow {
     id:root
     required property var sourceIsland
     readonly property var clock:sourceIsland.surface.clockStage
+    readonly property bool clockPressed:clockTouch.pressed
     readonly property Item clockHit:sourceIsland.surface.clockHitRegion??clock
     property bool holding:false
     property bool completing:false
@@ -65,13 +67,16 @@ PanelWindow {
         // Capture the visible clock, leaving neighbouring pill edges untouched.
         Item {id:clockInput;x:(parent.width-width)/2;width:root.holding||root.completing?parent.width-12*Preferences.uiScale:root.clockHit.width*Preferences.uiScale;height:root.holding||root.completing?parent.height:Preferences.barHeight*Preferences.uiScale}
         HoverHandler {enabled:root.interactive;onHoveredChanged:IslandState.hover("clock",hovered)}
-        MouseArea {
-            anchors.fill:parent;enabled:root.interactive;acceptedButtons:Qt.LeftButton|Qt.RightButton;cursorShape:Qt.PointingHandCursor
-            onClicked:mouse=>{
-                if(mouse.button===Qt.RightButton)IslandState.menuOpen?IslandState.dismissCurrent():IslandState.openMenu("quicksettings");
-                else {const p=root.clock.mapFromItem(root.sourceIsland.surface.parent,root.box.x+mouse.x,root.box.y+mouse.y);root.clock.activated(p.x);}
+        PillInput {
+            id:clockTouch
+            anchors.fill:parent;enabled:root.interactive
+            shortcut:root.clock.panel==="idle" ? (root.clock.shortcut??"") : ""
+            onTapped:(localX,localY)=>{
+                const p=root.clock.mapFromItem(root.sourceIsland.surface.parent,root.box.x+localX,root.box.y+localY);
+                root.clock.activated(p.x);
             }
         }
+        TapHandler {enabled:root.interactive;acceptedButtons:Qt.RightButton;onTapped:IslandState.menuOpen?IslandState.dismissCurrent():IslandState.openMenu("quicksettings")}
         DropArea {
             anchors.fill:parent;z:100;enabled:root.interactive&&(root.completing||!IslandDrop.busy)
             // Clearing the cue changes interactive; finish after its binding settles.

@@ -24,7 +24,9 @@ Singleton {
         if(measuredPanels[name]!==value)measuredPanels=Object.assign({},measuredPanels,{[name]:value});
     }
     function detailHeight(name:string, maximum:real):real {
-        return measuredPanels[name] ? Math.min(maximum,Math.max(250,measuredPanels[name]+Preferences.innerPadding*2+detailChromeHeight)) : maximum;
+        // Keep the overview's height until the asynchronous detail has a measurement.
+        if (!measuredPanels[name]) return ControlLayout.panelHeight;
+        return Math.min(maximum,Math.max(250,measuredPanels[name]+Preferences.innerPadding*2+detailChromeHeight));
     }
     readonly property bool menuOpen: menu !== "none"
     // Playback never changes the resting shape. Only deliberate interaction reveals media.

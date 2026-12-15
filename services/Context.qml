@@ -46,7 +46,16 @@ Singleton {
         const shortName = appId.split(".").pop();
         return shortName ? shortName.charAt(0).toUpperCase()+shortName.slice(1) : workspaceLabel(name || String(id));
     }
+    function showLuma(completed: bool): void {
+        if (!Preferences.contextEvents) return;
+        event={kind:"luma",label:completed?"Luma finished":"Luma",icon:"luma",value:0,workspaceId:event.workspaceId,direction:0};
+        active=true;expiry.restart();
+    }
     function show(type: string, text: string, glyph: string, level: real): void {
+        if (type==="luma") {
+            showLuma(false);
+            return;
+        }
         if ((type!=="welcome"&&!Preferences.contextEvents) || (type==="volume"&&!Preferences.contextVolume) || (type==="brightness"&&!Preferences.contextBrightness) || (type==="workspace"&&!Preferences.contextWorkspace)) return;
         event={kind:type,label:text,icon:glyph,value:Math.max(0,Number.isFinite(level)?level:0),workspaceId:event.workspaceId,direction:type==="workspace"?event.direction:0};
         active=true;expiry.restart();

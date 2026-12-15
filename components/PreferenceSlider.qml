@@ -85,14 +85,8 @@ Rectangle {
             antialiasing: true
             border.width: control.activeFocus ? 2 : 0
             border.color: Theme.text
-            scale: control.pressed ? 1.15 : control.hovered ? 1.08 : 1
-
-            Behavior on scale {
-                NumberAnimation {
-                    duration: Tokens.animFast
-                }
-
-            }
+            scale: handleMotion.value
+            FrameSpring { id:handleMotion;owner:control;pressFeedback:true;targetValue:control.pressed?1.24:control.hovered?1.1:1 }
 
         }
 

@@ -39,6 +39,6 @@ AbstractButton {
     }
 
     scale: pressMotion.value
-    FrameSpring { id:pressMotion;owner:root;targetValue:root.pressed?.97:1;pressFeedback:true;positionTolerance:.0002 }
+    FrameSpring { id:pressMotion;owner:root;targetValue:root.pressed?.965:1;pressFeedback:true }
 
 }

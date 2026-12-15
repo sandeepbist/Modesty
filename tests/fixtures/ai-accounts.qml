@@ -16,6 +16,7 @@ ShellRoot {
         readonly property bool opened: IslandState.menu === "aiaccounts"
         property bool busy: false
         property bool refreshing: false
+        property string switchAfterRefresh: ""
         property bool switchingThread: false
         property bool switchingGlobal: false
         property bool resuming: false
@@ -27,6 +28,7 @@ ShellRoot {
         property string notice: ""
         property string threadId: "t1"
         property string activeAccountId: "a1"
+        readonly property string globalAccountId: activeAccountId
         property bool autopilotEnabled: false
         property int threshold: 90
         property int pendingCount: 0
@@ -181,17 +183,25 @@ ShellRoot {
             tryVerify(() => !panel.compact && scroll.contentHeight <= scroll.height + 1
                 && Math.abs(stage().height - stage().targetHeight) < 2, 3000);
             mouseClick(findChild(panel, "account-card-a1"), 20, 20);
-            compare(fixture.globalSwitchCalls, 0, "Rendering and card clicks never switch");
+            compare(fixture.globalSwitchCalls, 0, "Clicking the current account does nothing");
             wait(100);
+            mouseClick(findChild(panel, "account-card-a2"), 20, 20);
+            compare(fixture.globalSwitchCalls, 1, "Click anywhere on a selectable row to switch once");
             mouseClick(backup);
-            compare(fixture.globalSwitchCalls, 1, "One click switches the default");
+            compare(fixture.globalSwitchCalls, 2, "One click switches the default");
             backup.forceActiveFocus();
             tryVerify(() => backup.activeFocus, 1000, "Switch button takes focus");
             keyClick(Qt.Key_Space);
-            compare(fixture.globalSwitchCalls, 2, "Keyboard switches the default once");
+            compare(fixture.globalSwitchCalls, 3, "Keyboard switches the default once");
             compare(fixture.switchCalls, 0, "Default view never switches one thread");
             fixture.busy = true;
             verify(!backup.enabled, "Busy prevents duplicate switch");
+            fixture.refreshing = true;
+            verify(backup.enabled, "A quota refresh can accept one switch");
+            fixture.switchAfterRefresh = "a2";
+            verify(!backup.enabled, "Ignore duplicate clicks while the selection is waiting");
+            fixture.switchAfterRefresh = "";
+            fixture.refreshing = false;
             fixture.busy = false;
             const mode = findChild(panel, "accounts-thread-view");
             mouseClick(mode);
@@ -302,8 +312,9 @@ ShellRoot {
             fixture.threads = originalThreads;
             AiAccounts.operation = "switch-global";
             AiAccounts.requestedAccountId = "a5";
-            AiAccounts.finish(JSON.stringify({waitingForT3: true}));
+            AiAccounts.finish(JSON.stringify({waitingForT3: true, cliAccountId: "a5"}));
             compare(AiAccounts.queuedAccountId, "a5");
+            compare(AiAccounts.globalAccountId, "a5", "The active dot follows the CLI account immediately");
             compare(AiAccounts.activeAccountId, "a1", "Selecting offline does not claim the default changed");
             AiAccounts.operation = "switch-global";
             AiAccounts.finish(JSON.stringify({accounts: fixture.accounts, threads: fixture.threads, activeAccountId: "a5"}));
@@ -314,7 +325,12 @@ ShellRoot {
             AiAccounts.receive(JSON.stringify({quotaReading: reading, activeAccountId: "a1"}));
             verify(AiAccounts.refreshing, "A partial update keeps the refresh running");
             compare(AiAccounts.snapshot.accounts[0].resetCredits, 2);
+            AiAccounts.switchGlobal("a2");
+            AiAccounts.switchGlobal("a4");
+            compare(AiAccounts.switchAfterRefresh, "a2", "Preserve the first click during quota refresh");
             AiAccounts.operation = "";
+            AiAccounts.startWaitingSwitch();
+            compare(AiAccounts.switchAfterRefresh, "");
             backup.forceActiveFocus();
             keyClick(Qt.Key_Escape);
             verify(!fixture.opened, "Escape closes the island panel");

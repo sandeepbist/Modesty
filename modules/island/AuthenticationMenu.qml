@@ -159,9 +159,9 @@ FocusScope {
     }
     SequentialAnimation {
         id:errorMotion
-        NumberAnimation {target:root;property:"shake";to:-3;duration:55}
-        NumberAnimation {target:root;property:"shake";to:3;duration:85}
-        NumberAnimation {target:root;property:"shake";to:0;duration:95;easing.type:Easing.OutCubic}
+        NumberAnimation {target:root;property:"shake";to:-3;duration:Tokens.duration(55)}
+        NumberAnimation {target:root;property:"shake";to:3;duration:Tokens.duration(85)}
+        NumberAnimation {target:root;property:"shake";to:0;duration:Tokens.duration(95);easing.type:Easing.OutCubic}
     }
     Component.onDestruction:response.clear()
 }

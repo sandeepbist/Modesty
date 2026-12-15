@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Wayland
 import qs.components
 import qs.services
+import qs.theme
 
 PanelWindow {
     id: root
@@ -38,7 +39,7 @@ PanelWindow {
         source: SystemInfo.displayedWallpaper || FileUrls.fromPath(SystemInfo.wallpaper)
         decodeWidth: Math.round(root.screen.width * root.screen.devicePixelRatio)
         decodeHeight: Math.round(root.screen.height * root.screen.devicePixelRatio)
-        transitionDuration: Preferences.wallpaperTransition === "none" ? 0 : SystemInfo.previewWallpaperPath ? 130 : Math.round(Preferences.wallpaperDuration * 1000)
+        transitionDuration: Preferences.wallpaperTransition === "none" ? 0 : Tokens.duration(SystemInfo.previewWallpaperPath ? 130 : Preferences.wallpaperDuration * 1000)
         onSourceChanged: root.updatesEnabled = true
         onDecodeWidthChanged: root.updatesEnabled = true
         onDecodeHeightChanged: root.updatesEnabled = true
