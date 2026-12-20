@@ -78,11 +78,90 @@ python3 install.py --finish-plugins
 </details>
 
 <details>
-<summary>Optional local voice: installation and privacy</summary>
+<summary>Voice in the pill, provider settings and privacy</summary>
 
-Choose voice during installation, or open **Settings → Luma → Voice → Install
-local voice**. The panel also offers repair/retry. Terminal setup uses the same
-installer:
+Open **Settings → Luma → Voice** to choose how the pill listens. Cloud features and hands-free window control
+start off on a fresh install.
+
+- **GPT-Live-1.2** uses an OpenAI API project. Put its key in
+  `~/.config/modesty/openai.key` with permissions `0600`. Install the
+  WebRTC dependencies from Voice setup or run
+  `python3 scripts/luma-live.py --install-openai` with `uv` available.
+  This provider takes priority when both live providers are enabled.
+  Press Ctrl + backtick to start a paid session. Press again to stop.
+  While active, Luma sends microphone audio to OpenAI, displays replies
+  in the pill and returns task outcomes to the live session. OpenAI
+  session storage is disabled. Connection failure stops the session.
+  The selected Codex account still handles plans. Gemini can inspect
+  the target window and operate its controls under the existing window
+  permission. A follow-up in the same verified window can skip a fresh
+  Codex plan. These services have separate usage limits.
+- **GPT-Live · Entire desktop** requires **Share live video**, hands-free
+  window control, Full access and Codex. While listening, this shares
+  every display with OpenAI, including other apps and notifications,
+  and sends brief task results back to the session. Turn it off for
+  focused-window video. Turn off **Share live video** for audio alone
+  on the live connection. Individual tasks still use their own permissions.
+  Stop the pill before showing private content. Locking stops the session.
+- **Gemini Live transcription** requires a Gemini key, AI for voice sessions,
+  and `python-websockets`. While listening, the pill streams microphone audio,
+  including nearby speech, to Google. Gemini detects the language automatically
+  and uses Gemini quota. On a temporary connection failure the pill shows
+  **Reconnecting** and tries twice. Accepted requests stay in order. Repeat
+  interrupted speech once the pill shows **Listening**. If Gemini rejects
+  the key or quota for transcription, listening stops. To use local recognition,
+  turn both live providers off and install local voice.
+  With Codex planning and hands-free window control enabled, Luma opens a
+  second Gemini Live connection for tool calls. It receives partial and final
+  text while you speak and can consume additional Gemini quota. Only the
+  transcription connection receives audio. If only the tool connection runs
+  out of quota, the pill shows **Live quota reached**. Speech continues and
+  Codex plans requests while live routing recovers.
+- **Share live video** is off by default. With Gemini Live, it requires
+  Codex planning and hands-free window control. While the pill listens,
+  Luma sends changed images of the focused window to Gemini up to once
+  a second, even during silence. This uses additional Gemini quota.
+  The pill shows **Sharing window**. Switching apps changes what you share.
+  Stop listening before you open private content. Luma keeps stream frames
+  in memory and never falls back to a full desktop capture.
+  Luma checks the current window again before it acts. A label from a
+  streamed frame can help identify a control, but cannot trigger a click.
+  **Live view paused** means the live feed is inactive. Voice commands and
+  individual window requests can still use your existing permissions.
+- **Use selected Codex account** sends general spoken requests and relevant
+  app names to Codex. With hands-free window control on, the planner also
+  gets the focused app class, whether this is a follow-up, available browser
+  and file manager names and IDs, and standard folder names. Folder paths
+  stay local. Each new plan uses the account selected in Modesty
+  and consumes that account’s quota. During live window control, Luma reuses
+  one Codex process with a fresh temporary thread per plan. Switching accounts
+  discards an unfinished plan. The next plan starts on the selected account.
+  This connection requires a file-backed sign-in and Codex CLI `0.177.4`.
+  Luma checks that tools are disabled before submitting a prompt. It validates
+  each proposed action locally. Direct window tasks can skip Codex.
+  For a single navigation command or search, Luma can use the live model's
+  choice after checking the focused window. Search requires spoken terms
+  and a matching form. If the form is missing, Gemini can inspect the window.
+  **Codex planning** appears while the selected account handles a plan.
+  **Recent requests** in **Models & memory** counts Codex plans and Gemini
+  requests separately. The totals exclude live streams.
+- **Learn voice shortcuts** works with Codex planning and hands-free window
+  control. After two verified runs of the same phrase and standalone desktop
+  actions, repeating it skips planning. Luma checks the result each time.
+  Eligible actions include launching or focusing a named app, switching
+  workspaces and setting brightness. A launch receipt confirms the launcher
+  accepted the request. Window tasks, dictation and requests that need
+  context always go through planning.
+  Luma keeps up to 48 phrase fingerprints and action lists in memory.
+  The shortcut list stores no speech, transcript, screenshots or typed text.
+  Failed shortcuts drop out. **Forget shortcuts**, turning off learning,
+  locking and restarting the shell clear the list. Gemini Live still
+  transcribes audio when enabled.
+- **AI for voice sessions** allows general requests. With Codex planning off,
+  Luma uses the configured AI provider and enabled context. Nearby speech can
+  trigger actions. Luma keeps pill transcripts out of chat history.
+
+For local recognition, choose **Install local voice** or run the installer.
 
 ```sh
 python3 install.py --install-voice
@@ -90,13 +169,135 @@ python3 install.py --install-voice
 
 - Setup downloads and verifies Moonshine Small English and installs an isolated
   CPU runtime. Models and the Python environment stay outside the checkout.
-- Hold **Ctrl + backtick** to speak to Luma; release to submit. Transcription runs
-  locally and needs no API key.
-- Voice loads on demand; Settings can keep it ready.
-- **AI answers use your configured cloud provider.** Submitted speech becomes
-  text sent to that provider, together with enabled context and tool results.
-  Local speech recognition does not make the assistant itself local.
+- Press **Ctrl + backtick** once to listen in the pill. Speak normally.
+  Try “Click Settings and then tell me which options are selected.”
+  With live routing, Luma can start a clearly named click, point or
+  inspection while you continue speaking. Early clicks require one exact
+  accessible label in the original window. Edits, typing and app launches
+  wait for final speech. A correction can cancel pending work, but cannot
+  undo an input already delivered. The local shortcut route can start some workspace,
+  media and named-window commands from stable Gemini Live partials.
+  Keep speaking while tasks run. Up to eight commands can wait in the queue.
+  Say “Cancel that” to cancel pending work and keep listening.
+  Press the shortcut again, tap the pill, or say “Stop listening” to stop.
+  Locking the desktop ends the session.
+- Say “Show details” or right-click the pill for longer answers and approvals.
+  The mic pauses until you close details.
+- Try “Switch to workspace two”, “Minimize Spotify”, “Restore Spotify” or
+  “Move Zen to workspace three”. Luma verifies each change with Hyprland.
+  Music apps stay on their existing special workspace. Other minimized windows
+  wait on `special:luma` until restored to the current numbered workspace.
+- Try “Open Spotify”, “Volume to sixty percent”, or “Put T3 Code on workspace
+  one and Zen on two”. To save a layout, say “Remember development mode, T3 Code
+  on workspace one and Zen on two”, review it, and select **Apply**. Say
+  “Development mode” to reuse it. Only explicitly saved layouts are remembered.
+- **Hands-free window control** requires Full access, system tools, desktop
+  context, current-window access and voice AI. This permission persists
+  across listening sessions. While the pill listens, describe the result you
+  want in an app. Luma can focus a named app, share its window images and
+  visible control labels with Gemini, click controls and append text to
+  accessible fields. The pill shows when Luma shares the window. Nearby
+  speech can trigger these actions without another approval.
+- Full hands-free window control enables desktop accessibility at shell
+  startup. If an app was already open when you enabled it and exposes no
+  fields, quit and reopen that app once. Stopping voice leaves the shared
+  desktop accessibility service available to other apps.
+- Dictation appends to the selected field and checks the text locally.
+  Luma reads paragraph contents to verify rich editors. If the app exposes
+  an editable text field without a direct editing method, Luma can focus it
+  and type printable text through the Wayland keyboard. Leave the caret at
+  the end with nothing selected. This path never presses Enter or Tab.
+  Avoid switching windows during dictation. A change of focus can interrupt
+  the write after part of the text has arrived.
+- With both options on, try “Open Wikipedia in my browser”, “Open a new tab
+  and type lunar eclipse” or “Show my Pictures folder”. Luma hands public
+  HTTPS addresses and standard folders to installed graphical apps. The
+  browser controls how links open. Dictation into a new tab requires an
+  empty, focused, accessible browser toolbar field and leaves the text
+  unsubmitted. The browser may use its own search suggestions.
+- While a page is open, try “Search for winter stars”, then “Open the second
+  result”. For a search, Luma can replace the current query and submit it
+  when the app exposes a matching field and button in one search form.
+  Otherwise it can inspect the window with Gemini. A single selection gets
+  one click. A change on screen doesn’t prove the right item opened.
+- For “Go forward 23 seconds” or “Go back a minute”, Luma checks for a
+  single seekable media player in the focused app. In a browser it also
+  checks the active document URL against the player's media URL. Some
+  players omit this information. Luma checks the resulting playback position.
+  If Gemini cuts a duration across two turns, only a playback change with
+  the same repeated number and matching duration can use the incomplete turn.
+- You can name the app once, then refer to what you see. If Luma asks
+  which item you mean, describe it. Luma checks a fresh view for each
+  window task. It keeps short excerpts of up to three window requests
+  and replies in memory for two minutes so Gemini can interpret a follow-up
+  in that window. Stop, cancel and lock clear this context. With streaming
+  off, Luma captures window images only when a task needs them.
+- During a window task, Gemini can keep a short note about visible facts
+  needed on a later page. These notes last for the current task. For example,
+  Luma can read a reference number before opening a form that hides it.
+- Luma can group up to six independent edits to visible empty fields and
+  toggles. It checks each result locally and rechecks the next control
+  before editing it. If a control moves, Luma can inspect the window again.
+  If it cannot verify an edit, it stops. Check the fields before repeating
+  the request. Before each input, Luma checks the pointer against its
+  starting position or the last move Luma verified. If it has moved more
+  than 12 pixels on either axis, Luma stops the task. Use **Ctrl + backtick**
+  to stop listening and clear queued requests.
+- Luma checks the target before each upload and action. The window agent
+  can continue a task after verifying a newly opened site or folder.
+  Each task has up to 24 views, 23 actions and a 150-second budget
+  checked between steps. Each edit in a group counts as one action.
+  A focus change, lock or stop cancels further actions. Stopping does not undo
+  earlier actions. Ask Luma to point to a visible item to move the pointer
+  without clicking. It can use the window image when the accessible control
+  list is incomplete. Typing requires an accessible field. A drag needs
+  two verified points in the same window and on the same monitor.
+- To diagnose a missed request, run `qs ipc -p "$PWD/shell.qml" call voice diagnostics`
+  from the checkout. The last 40 events show steps and elapsed milliseconds.
+  They stay in memory until the next session, lock or shell restart. They
+  contain no speech, window titles, addresses or screenshots. A changed
+  view only means the screen or controls changed.
+  `no_accessibility` means the window couldn't be inspected, `no_editor`
+  means no eligible field was found, and `editor` means a field was available.
+  `typing` marks an attempt and `type` records a verified dictation edit.
+- Say “Open Gmail and write an email to lee@example.com saying I’ll be there
+  at five.” The dedicated draft tool uses desktop accessibility
+  to click Compose and fill a new draft in your signed-in browser. It expects
+  English control labels. Within two minutes say “Subject, dinner” or
+  “Add to the email, see you soon.” Give a full address for the recipient.
+  With Codex planning on, the planner can receive the dictation. For instructions such as “Draft an
+  email asking to reschedule”, the selected Codex account writes the text
+  when enabled. Gmail can autosave drafts. Review and send mail yourself.
+- The optional Freefall client handles reviewed window tasks outside
+  hands-free control. It uses a separate window picker. Select the exact
+  window you reviewed. Gemini receives the window you select.
 - Application launching, calculations and local search work without an AI key.
+
+**Optional GPU recognition** uses English Whisper Small on a Vulkan GPU.
+After the standard voice setup, systems with a C++ build toolchain, Vulkan
+headers, SPIR-V headers and `glslc` can build [pywhispercpp](https://github.com/absadiki/pywhispercpp)
+and install the [quantized model](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-small.en-q5_1.bin).
+
+```sh
+(
+  set -eu
+  data="${XDG_DATA_HOME:-$HOME/.local/share}/modesty"
+  env -i HOME="$HOME" PATH="$PATH" GGML_VULKAN=1 CMAKE_BUILD_PARALLEL_LEVEL=3 \
+    CMAKE_ARGS="-DGGML_VULKAN=ON -DGGML_NATIVE=OFF -DCMAKE_BUILD_TYPE=Release" \
+    uv pip install --no-cache --python "$data/stt-moonshine-venv/bin/python" \
+      --no-binary pywhispercpp 'pywhispercpp==1.5.1' 'webrtcvad-wheels==2.0.14.post1'
+  mkdir -p "$data/voice"
+  model="$(mktemp "$data/voice/whisper.XXXXXXXX")"
+  trap 'rm -f "$model"' EXIT
+  curl -fL https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en-q5_1.bin -o "$model"
+  echo "bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30  $model" | sha256sum -c -
+  mv "$model" "$data/voice/ggml-small.en-q5_1.bin"
+  python3 scripts/luma-voice.py --prepare
+)
+```
+
+Refresh an idle voice worker with `qs ipc -p "$PWD/shell.qml" call voice refresh`.
+Set `MODESTY_VOICE_CPU=1` in the shell's environment to force Moonshine.
 
 </details>
 

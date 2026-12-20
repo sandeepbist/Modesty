@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Local Moonshine Small hold-to-talk worker. Audio stays in memory; stdout is UI events."""
+"""Local speech worker. Audio stays in memory and stdout carries UI events."""
 import argparse
+from collections import deque
 import json
 import math
 import os
@@ -18,12 +19,20 @@ ENV = DATA / "stt-moonshine-venv"
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "modesty/voice-moonshine"
 MODEL = CACHE / "small-streaming-en"
 RATE, BLOCK, LIMIT = 16000, 800, 60
-OUTPUT = threading.Lock()
+ONSET_BLOCKS = 4
+PAUSE_BLOCKS = 11  # 550 ms at 50 ms per block.
+OUTPUT = threading.RLock()
 
 
 def emit(event, session="", **data):
     with OUTPUT:
         print(json.dumps({"event": event, "id": session, **data}), flush=True)
+
+
+def emit_capture(capture, event, **data):
+    with OUTPUT:
+        if not capture.cancelled.is_set():
+            emit(event, capture.id, **data)
 
 
 def download_model():
@@ -73,26 +82,59 @@ def load_model():
     os.environ["MOONSHINE_ORT_SINGLE_THREAD"] = "1"
     os.environ["OMP_NUM_THREADS"] = "1"
     os.environ["OPENBLAS_NUM_THREADS"] = "1"
+    from luma.gpu_voice import MODEL as whisper_model, Whisper
+    if whisper_model.is_file() and not os.environ.get("MODESTY_VOICE_CPU"):
+        started = time.monotonic()
+        try:
+            speech = Whisper()
+        except Exception as error:
+            print("Whisper unavailable, using local CPU speech:", type(error).__name__, file=sys.stderr)
+        else:
+            report_ready(started, "whisper-small-en-vulkan")
+            return speech
     from moonshine_voice import ModelArch, Transcriber
     if not MODEL.is_dir():
         raise RuntimeError("Voice model missing. Install local voice in Settings → Voice.")
     started = time.monotonic()
     speech = Transcriber(model_path=MODEL, model_arch=ModelArch.SMALL_STREAMING,
                          options={"max_tokens_per_second": 6.5,
+                                  "keyterms": "T3 Code,Zen Browser,Spotify,Antigravity,workspace,mode",
                                   "decode_incomplete_lines": True,
                                   "use_speculative_decoding": True})
+    report_ready(started, "moonshine-small-cpu")
+    return speech
+
+
+def report_ready(started, runtime):
     # Report this process's own peak; ru_maxrss can inherit a launcher's peak on exec.
     peak_kib = next(int(line.split()[1]) for line in Path("/proc/self/status").read_text().splitlines()
                     if line.startswith("VmHWM:"))
     emit("ready", loadSeconds=round(time.monotonic() - started, 3),
-         peakMiB=round(peak_kib / 1024), runtime="moonshine-small-cpu")
-    return speech
+         peakMiB=round(peak_kib / 1024), runtime=runtime)
+
+
+class UtteranceEnd:
+    def __init__(self):
+        self.time = time.monotonic()
 
 
 class Capture:
-    def __init__(self, identity, audio=None):
+    def __init__(self, identity, audio=None, applications=None, hands_free=False, continuous=False):
         self.id = identity
         self.audio = audio
+        self.applications = applications
+        self.continuous = hands_free and continuous
+        self.preroll = deque(maxlen=6) if hands_free else None
+        self.speech_frames = self.quiet_frames = 0
+        self.onset = []
+        self.detector = None
+        if hands_free:
+            try:
+                import webrtcvad
+            except ImportError:
+                pass  # CPU-only installations can use the meter threshold.
+            else:
+                self.detector = webrtcvad.Vad(2)
         self.blocks = queue.Queue(maxsize=RATE * LIMIT // BLOCK + 2)
         self.cancelled = threading.Event()
         self.released = threading.Event()
@@ -101,13 +143,17 @@ class Capture:
         self.thread = threading.Thread(target=self.read, daemon=True)
 
     def fail(self, message):
-        if not self.cancelled.is_set():
-            self.cancelled.set()
-            emit("error", self.id, text=message)
+        with OUTPUT:
+            if not self.cancelled.is_set():
+                self.cancelled.set()
+                emit("error", self.id, text=message)
         self.stop()
 
-    def stop(self):
-        self.released.set()
+    def stop(self, *, discard=False):
+        with OUTPUT:
+            self.released.set()
+            if discard or self.continuous:
+                self.cancelled.set()
         process = self.process
         if process and process.poll() is None:
             process.terminate()
@@ -118,24 +164,63 @@ class Capture:
                 process.wait(timeout=1)
 
     def cancel(self):
-        self.cancelled.set()
-        self.stop()
+        self.stop(discard=True)
 
     def add(self, block):
         import numpy as np
-        self.samples += len(block)
-        if self.samples > RATE * LIMIT:
-            self.fail("Voice reached its 60-second limit. Try a shorter request.")
-            return False
-        try:
-            self.blocks.put_nowait(block)
-        except queue.Full:
-            self.fail("Voice could not keep up. Try a shorter request.")
-            return False
         rms = float(np.sqrt(np.mean(block * block)))
         # Meter is captured audio energy, not a decorative microphone animation.
         # dB range makes quiet speech visible without amplifying digital silence.
-        emit("level", self.id, value=max(0, min(1, (20 * math.log10(max(rms, 1e-6)) + 60) / 42)))
+        level = max(0, min(1, (20 * math.log10(max(rms, 1e-6)) + 60) / 42))
+        # Gate hands-free endpointing separately from the visual meter. Steady
+        # fan noise can easily be louder than the softest spoken syllables.
+        speech = level > .35
+        if self.detector:
+            pcm = (np.clip(block, -1, 1) * 32767).astype("<i2")
+            votes = sum(self.detector.is_speech(pcm[i:i+160].tobytes(), RATE)
+                        for i in range(0, len(pcm) - 159, 160))
+            speech = votes >= 2 and level > .2
+        emit_capture(self, "level", value=level, speech=speech)
+        frames = (block,)
+        if self.preroll is not None:
+            # Keep 300 ms before speech, including soft consonants, without
+            # decoding or counting idle time.
+            if not speech and not self.speech_frames:
+                self.preroll.append(block)
+                return True
+            self.onset.append(block)
+            if speech:
+                self.speech_frames += 1
+                self.quiet_frames = 0
+            else:
+                self.quiet_frames += 1
+                if self.quiet_frames == (PAUSE_BLOCKS if self.continuous else 13):
+                    self.speech_frames = 0
+                    self.preroll.extend(self.onset)
+                    self.onset.clear()
+            if self.speech_frames < ONSET_BLOCKS:
+                return True
+            frames = [*self.preroll, *self.onset]
+            self.preroll = None
+            self.onset.clear()
+        self.samples += sum(len(frame) for frame in frames)
+        if not self.continuous and self.samples > RATE * LIMIT:
+            self.fail("Voice reached its 60-second limit. Try a shorter request.")
+            return False
+        try:
+            for frame in frames:
+                self.blocks.put_nowait(frame)
+            if self.continuous:
+                self.quiet_frames = 0 if speech else self.quiet_frames + 1
+                if self.quiet_frames >= PAUSE_BLOCKS or self.samples >= RATE * LIMIT:
+                    self.blocks.put_nowait(UtteranceEnd())
+                    self.preroll = deque(maxlen=6)
+                    # A time cut during speech can leave a tail shorter than onset.
+                    self.speech_frames = 0 if self.quiet_frames >= PAUSE_BLOCKS else ONSET_BLOCKS - 1
+                    self.samples = self.quiet_frames = 0
+        except queue.Full:
+            self.fail("Voice could not keep up. Try a shorter request.")
+            return False
         return True
 
     def read(self):
@@ -147,24 +232,26 @@ class Capture:
                 if rate != RATE:
                     raise RuntimeError("Recorded verification audio must be 16 kHz.")
                 wave = wave.mean(axis=1)
+                if self.continuous:
+                    emit_capture(self, "listening")
                 for start in range(0, len(wave), BLOCK):
                     if self.released.is_set() or not self.add(wave[start:start + BLOCK]):
                         break
                     self.released.wait(BLOCK / RATE)
-                self.released.wait(LIMIT)
+                self.released.wait(None if self.continuous else LIMIT)
             else:
                 # PipeWire performs channel conversion/resampling. No temporary WAV.
                 if self.released.is_set():
                     return
                 self.process = subprocess.Popen([
                     "pw-record", "--raw", "--rate", str(RATE), "--channels", "1",
-                    "--format", "f32", "--latency", "50ms", "--media-role", "Communication",
+                    "--format", "f32", "--latency", "20ms", "--media-role", "Communication",
                     "--properties", "application.name=Luma node.name=modesty-luma-voice", "-"
                 ], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
                 # Release can race the process creation; never leave that capture open.
                 if self.released.is_set():
                     self.stop()
-                emit("listening", self.id)
+                emit_capture(self, "listening")
                 remainder = b""
                 while not self.cancelled.is_set():
                     raw = self.process.stdout.read(BLOCK * 4)
@@ -197,6 +284,32 @@ class Capture:
                             pass
 
 
+class Utterance:
+    """Expose a single utterance through the decoders' existing capture interface."""
+    def __init__(self, capture, first):
+        self.capture = capture
+        self.first = first
+        self.ended_at = None
+        self.id = capture.id
+        self.blocks = self
+        self.cancelled = capture.cancelled
+        self.released = capture.released
+        self.fail = capture.fail
+
+    def get(self):
+        if self.first is not None:
+            block, self.first = self.first, None
+        else:
+            block = self.capture.blocks.get()
+        if isinstance(block, UtteranceEnd):
+            self.ended_at = block.time
+            return None
+        return block
+
+    def empty(self):
+        return self.first is None and self.capture.blocks.empty()
+
+
 def feed_session(stream, capture):
     """Feed every block; compute previews only while caught up and still held."""
     partial_due = 0.0
@@ -211,7 +324,41 @@ def feed_session(stream, capture):
             partial_due = time.monotonic() + .5
 
 
+def finish(capture, text, ended_at=None):
+    if capture.cancelled.is_set():
+        return
+    result = None
+    if text and getattr(capture, "applications", None) is not None:
+        from luma.shortcuts import spoken
+        state = Path(os.environ.get("XDG_STATE_HOME") or Path.home()/".local/state")/"modesty"
+        try:
+            result = spoken(text, capture.applications, state)
+        except ValueError:
+            # The main assistant owns recovery for malformed layout state.
+            pass
+    timing = {} if ended_at is None else {"finalMs": round((time.monotonic() - ended_at) * 1000)}
+    emit_capture(capture, "final", text=text, shortcut=result, **timing)
+
+
 def transcribe_capture(speech, capture):
+    if not getattr(capture, "continuous", False):
+        text = transcribe_utterance(speech, capture)
+        if text is not None:
+            finish(capture, text)
+        return
+    while not capture.cancelled.is_set():
+        first = capture.blocks.get()
+        if first is None or capture.cancelled.is_set():
+            return
+        utterance = Utterance(capture, first)
+        text = transcribe_utterance(speech, utterance)
+        if utterance.ended_at is not None and text is not None:
+            finish(capture, text, utterance.ended_at)
+
+
+def transcribe_utterance(speech, capture):
+    if hasattr(speech, "transcribe") and not hasattr(speech, "create_stream"):
+        return speech.transcribe(capture, lambda text: emit_capture(capture, "partial", text=text))
     # Disable implicit previews within a bounded hold. Public update_transcription
     # lets release drain audio without paying for obsolete preview decodes.
     stream = speech.create_stream(update_interval=LIMIT + 1)
@@ -234,10 +381,10 @@ def transcribe_capture(speech, capture):
         text = " ".join(value[1] for value in sorted(lines.values(), key=lambda value: value[0]) if value[1])
         if text != last_text:
             last_text = text
-            emit("partial", capture.id, text=text)
+            emit_capture(capture, "partial", text=text)
 
-    stream.add_listener(update)
     try:
+        stream.add_listener(update)
         stream.start()
         feed_session(stream, capture)
         if capture.cancelled.is_set():
@@ -247,9 +394,7 @@ def transcribe_capture(speech, capture):
             return
         if result is None:
             raise RuntimeError("Moonshine returned no final transcript")
-        text = " ".join(line.text.strip() for line in result.lines if line.text.strip())
-        if not capture.cancelled.is_set():
-            emit("final", capture.id, text=text)
+        return " ".join(line.text.strip() for line in result.lines if line.text.strip())
     finally:
         stream.close()
 
@@ -299,11 +444,14 @@ def serve(audio=None):
                         continue
                     if current and current.id == identity:
                         continue
-                    if current and not current.cancelled.is_set() and not current.released.is_set():
+                    if (current and not current.continuous
+                            and not current.cancelled.is_set() and not current.released.is_set()):
                         continue
                     if current:
                         current.cancel()
-                    current = Capture(identity, audio)
+                    current = Capture(identity, audio, command.get("applications"),
+                                      hands_free=command.get("handsFree") is True,
+                                      continuous=command.get("continuous") is True)
                     try:
                         jobs.put_nowait(current)
                     except queue.Full:

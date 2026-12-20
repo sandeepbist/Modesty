@@ -47,6 +47,39 @@ Singleton {
     property var recentTasks:[]
     property string proposalBatch:""
     property bool autoLocal:false
+    property bool localSession:false
+    property string localReply:""
+    function cancelShortcut():void {
+        if(!localSession)return;
+        if(proposalBatch)DesktopActions.cancelNavigation(proposalBatch);
+        streamFlush.stop();streamedText="";pendingPayload="";
+        localSession=false;localReply="";currentWindow=null;autoLocal=false;proposals=[];received=true;
+        if(worker.running){cancelPending=true;worker.running=false;}
+        phase="idle";status="";
+    }
+    function applyAfterReceipt():void {
+        if(root.proposals.some(p=>p.receiptExpired||["failed","refused","conflict"].includes(p.status))){
+            root.proposals=root.proposals.map(p=>p.status==="pending"?Object.assign({},p,{status:"refused"}):p);
+            root.autoLocal=false;
+            return;
+        }
+        if(root.proposals.some(p=>p.status==="requested"))return;
+        const next=root.proposals.findIndex(p=>p.status==="pending");
+        if(next>=0){root.apply(next);return;}
+        root.autoLocal=false;
+    }
+    function applyAutomatic():void {
+        if(!autoLocal)return;
+        const batch=proposalBatch;
+        Qt.callLater(()=>{
+            if(batch!==root.proposalBatch||!root.autoLocal)return;
+            if(root.localSession&&!Voice.handsFree){root.cancelShortcut();return;}
+            if(root.localSession&&root.proposals.length>1){root.applyAfterReceipt();return;}
+            for(let i=0;i<root.proposals.length;i++)root.apply(i);
+            root.autoLocal=false;
+            if(root.proposals.some(p=>p.status==="failed")){root.error=Reminders.error||"Couldn’t apply part of this request. Check the device or feature availability.";root.phase="error";}
+        });
+    }
     property var execution:[]
     property string taskToken:""
     property int requestCount:0
@@ -62,8 +95,16 @@ Singleton {
         function snapshot():string {return JSON.stringify(Session.isLocked()?{ok:false,error:"Unlock before reading desktop context"}:root.context());}
         function execute(value:string):string {
             if(Preferences.preview||Session.isLocked()||!Preferences.lumaDesktop||!Preferences.lumaSystem)return JSON.stringify({ok:false,error:"System execution unavailable"});
-            try{const action=JSON.parse(value);const result=DesktopActions.execute(action,action.operationId||"");return JSON.stringify(Object.assign({},result,{services:root.context()}));}
+            try{
+                const action=JSON.parse(value);
+                if(action.voiceBatch&&(!root.localSession||!Voice.handsFree||root.proposalBatch!==action.voiceBatch))
+                    return JSON.stringify({ok:false,error:"Voice request cancelled"});
+                const result=DesktopActions.execute(action,action.operationId||"",action.voiceBatch);
+                return JSON.stringify(Object.assign({},result,{services:root.context()}));}
             catch(e){return JSON.stringify({ok:false,error:"Invalid native operation"});}
+        }
+        function voiceWindowAllowed(batch:string):bool {
+            return !!batch&&root.localSession&&root.proposalBatch===batch&&root.busy&&!root.cancelPending&&Voice.windowAccess;
         }
         function receipt(ticket:string):string {return JSON.stringify(DesktopActions.receipt(ticket));}
         function status(): string {return JSON.stringify({busy:root.busy,phase:root.phase,messages:root.messages.length,proposals:root.proposals.length,actions:root.proposals.map(p=>({name:p.name,status:p.status})),error:root.error,router:root.router,intent:root.intent,model:root.answerModel,requests:root.requestCount,access:Preferences.lumaAccess,appearance:Theme.light?"light":"dark",awake:KeepAwake.active,awakeUntil:KeepAwake.until});}
@@ -97,17 +138,32 @@ Singleton {
         if(!pageAvailable)return false;
         return send(instruction.trim()||"Explain this page and answer any questions shown. State any missing context.","conversation",{kind:"analyze_page",generation:CanvasState.identity});
     }
-    function send(query: string,requestIntent: string,requestContext:var): bool {
+    function send(query: string,requestIntent: string,requestContext:var,spoken:var): bool {
         query=query.trim().slice(0,6000);
         if(!query||busy||cancelPending||!loaded||Preferences.preview||Session.isLocked())return false;
+        const local=spoken==="local";
+        const voiceAI=local&&Preferences.lumaVoiceAI&&Preferences.searchAiEnabled;
+        if(local&&(!Preferences.lumaDesktop||attachments.length||sharedText))return false;
         if(requestContext&&!pageAvailable)return false;
+        localSession=local;localReply="";
         error="";currentWindow=null;proposals=[];citations=[];fileResults=[];liveMetrics=false;execution=[];taskToken="";router="";intent="auto";answerModel="";received=false;autoLocal=false;requestCount=0;streamId="";streamedText="";
-        pendingPayload=requestContext?JSON.stringify({query,requestContext,model:Preferences.searchAiModel,aiEnabled:Preferences.searchAiEnabled,currentWindowAllowed:Preferences.lumaWindowContext}):JSON.stringify({query,intent:requestIntent||"auto",applications:Preferences.lumaDesktop?Apps.apps.map(a=>({id:a.id,name:a.name})):[],history:messages,attachments,sharedText,model:Preferences.searchAiModel,
-            useJev:Preferences.lumaJev,systemAccess:Preferences.lumaSystem,accessMode:Preferences.lumaAccess,localFiles:Preferences.lumaLocalFiles,web:Preferences.lumaWeb,desktop:Preferences.lumaDesktop,context:Preferences.lumaDesktop?context():{},taskContext:Preferences.lumaDesktop?{recentTasks,pendingTask,taskExpires}:{},pendingTask:Preferences.lumaDesktop&&Date.now()<taskExpires?pendingTask:null,aiEnabled:Preferences.searchAiEnabled,currentWindowAllowed:Preferences.lumaWindowContext});
-        const message=turn("user",query);
+        const shortcut=spoken&&Preferences.lumaDesktop&&!attachments.length&&!sharedText&&requestIntent==="auto"&&Voice.shortcut?.text===query?Voice.shortcut.answer:null;
+        const message=turn("user",local?"Hands-free shortcut":query,local);
+        pendingPayload=shortcut?"":requestContext?JSON.stringify({query,requestContext,model:Preferences.searchAiModel,aiEnabled:Preferences.searchAiEnabled,currentWindowAllowed:Preferences.lumaWindowContext}):JSON.stringify({query,intent:requestIntent||"auto",voice:spoken===true||local,voiceSession:local,voiceWindows:local&&Voice.windowAccess,voiceTarget:local&&Voice.windowAccess?Voice.shortcut?.target:null,
+            recoveredInterval:local?Voice.shortcut?.recoveredInterval:undefined,
+            plannerSession:local&&Voice.windowAccess?Voice.plannerSession:undefined,
+            liveRoute:local&&Voice.windowAccess?Voice.shortcut?.route:undefined,
+            visualHint:local&&Voice.liveView&&Voice.windowAccess?Voice.shortcut?.visualHint:undefined,
+            liveEarly:local?Voice.shortcut?.early:undefined,
+            liveLabel:local&&Voice.windowAccess?Voice.shortcut?.label:undefined,
+            afterNavigation:local&&Voice.windowAccess?Voice.shortcut?.afterNavigation:undefined,
+            voiceContext:local&&Voice.windowAccess?Voice.shortcut?.voiceContext:null,mailContext:local&&Voice.windowAccess?Voice.mailContext:{},codexPlanner:voiceAI&&Preferences.lumaCodexPlanner,voiceBatch:local?message.id:"",localOnly:local&&!voiceAI,applications:Preferences.lumaDesktop?Apps.apps.map(a=>({id:a.id,name:a.name})):[],history:local?[]:messages,attachments,sharedText,model:Preferences.searchAiModel,
+            useJev:Preferences.lumaJev,systemAccess:Preferences.lumaSystem,accessMode:local?"review":Preferences.lumaAccess,localFiles:Preferences.lumaLocalFiles,web:Preferences.lumaWeb,desktop:Preferences.lumaDesktop,context:Preferences.lumaDesktop&&(!local||voiceAI)?context():{},taskContext:Preferences.lumaDesktop&&!local?{recentTasks,pendingTask,taskExpires}:{},pendingTask:!local&&Preferences.lumaDesktop&&Date.now()<taskExpires?pendingTask:null,aiEnabled:Preferences.searchAiEnabled,currentWindowAllowed:Preferences.lumaWindowContext});
+        if(spoken)message.requestKind="voice";
         if(requestContext)message.requestKind="analyze_page";
-        messages=messages.concat([message]).slice(-16);
-        proposalBatch=messages[messages.length-1].id;
+        if(!local)messages=messages.concat([message]).slice(-16);
+        proposalBatch=message.id;
+        if(shortcut){receive(shortcut);applyAutomatic();return true;}
         phase="routing";status="Understanding";
         worker.command=["python3",backend,"chat"];worker.running=true;
         return true;
@@ -115,7 +171,7 @@ Singleton {
     signal cancelPreview()
     function beginPreview(query:string):bool {
         if(busy||Preferences.preview||Session.isLocked()||attachments.length||sharedText)return false;
-        previewActive=true;received=false;autoLocal=false;requestCount=0;proposals=[];citations=[];fileResults=[];liveMetrics=false;error="";streamId="";streamedText="";
+        localSession=false;localReply="";previewActive=true;received=false;autoLocal=false;requestCount=0;proposals=[];citations=[];fileResults=[];liveMetrics=false;error="";streamId="";streamedText="";
         messages=messages.concat([turn("user",query)]).slice(-16);phase="composing";status="Finishing answer";return true;
     }
     function finishPreview():void {
@@ -132,6 +188,8 @@ Singleton {
     }
     function cancel(): void {
         if(!busy)return;
+        if(localSession&&Voice.handsFree){Voice.cancel();return;}
+        if(worker.command[2]==="desktop"&&proposals[0]?.status==="requested")mark(0,"dismissed");
         if(previewActive){previewActive=false;cancelPreview();}else{cancelPending=true;worker.running=false;}phase="idle";status="";received=true;
         streamFlush.stop();flushStream();streamedText="";
         messages=messages.concat([turn("assistant","Stopped.")]).slice(-16);save();
@@ -144,18 +202,19 @@ Singleton {
         const index=messages.map(m=>m.role).lastIndexOf("user"),last=messages[index];
         if(!last||busy)return false;
         const previous=messages;messages=messages.slice(0,index);
-        const started=last.requestKind==="analyze_page"?analyzePage(last.text):send(last.text,"auto");
+        const started=last.requestKind==="analyze_page"?analyzePage(last.text):send(last.text,"auto",null,last.requestKind==="voice");
         if(!started)messages=previous;
         return started;
     }
     function save(): void {
-        if(!loaded||Preferences.preview)return;
+        if(!loaded||Preferences.preview||localSession)return;
         if(Preferences.lumaRemember){clearing=false;storeConversation();pendingSave=JSON.stringify({active:conversationId,threads:conversations,purgeCache});purgeCache=false;}
         else {pendingSave="";clearing=true;}
         saveDelay.restart();
     }
     function clear(): void {
         if(busy)cancel();
+        localReply="";
         messages=[];proposals=[];citations=[];fileResults=[];liveMetrics=false;execution=[];taskToken="";attachments=[];sharedText="";currentWindow=null;error="";phase="idle";status="";router="";intent="auto";answerModel="";
         pendingSave="";clearing=true;saveDelay.restart();
         pendingTask=null;taskExpires=0;recentTasks=[];proposalBatch="";
@@ -168,6 +227,7 @@ Singleton {
         conversations=conversations.filter(t=>t.id!==conversationId).concat([record]).slice(-32);
     }
     function resetConversation():void {
+        localReply="";
         messages=[];proposals=[];citations=[];fileResults=[];liveMetrics=false;execution=[];taskToken="";attachments=[];sharedText="";currentWindow=null;error="";status="";phase="idle";pendingTask=null;taskExpires=0;recentTasks=[];proposalBatch="";streamId="";streamedText="";router="";intent="auto";answerModel="";
     }
     function restoreTasks(value:var):void {
@@ -192,10 +252,13 @@ Singleton {
     }
     function flushStream():void {
         if(!streamedText)return;
+        if(localSession){localReply=streamedText;return;}
         if(!streamId){const message=turn("assistant",streamedText);streamId=message.id;messages=messages.concat([message]).slice(-16);}
         else messages=messages.map(m=>m.id===streamId?Object.assign({},m,{text:streamedText}):m);
     }
     function recordFailure(text:string):void {
+        if(worker.command[2]==="desktop"&&proposals[0]?.status==="requested")mark(0,"failed");
+        if(localSession){localReply=text;phase="ready";return;}
         error=text;phase="error";
         const last=messages[messages.length-1];
         if(!last?.failed||last.text!==text)messages=messages.concat([Object.assign(turn("assistant",text),{failed:true})]).slice(-16);
@@ -229,10 +292,30 @@ Singleton {
         if(Preferences.preview||Session.isLocked()||busy)return;
         const action=proposals[index];
         if(!action||action.status!=="pending")return;
+        if(action.name==="snaps"){
+            if(!Voice.startSnaps()){
+                mark(index,"refused");recordFailure("Enable voice and desktop controls, then stop any active snap session.");return;
+            }
+            mark(index,"done");phase="ready";CanvasState.close("escape");return;
+        }
+        if(action.name==="workspace_mode"||action.name==="freefall"){
+            const sharing=action.name==="freefall";
+            if(!Preferences.lumaDesktop||sharing&&(!Preferences.lumaSystem||!Preferences.lumaWindowContext||
+                    !Preferences.searchAiEnabled||Preferences.searchAiModel!==action.args.model)){
+                mark(index,"refused");recordFailure("Access or model changed. Review the request again.");return;
+            }
+            if(sharing)Voice.stopSnaps();
+            mark(index,"requested");received=false;error="";autoLocal=false;streamId="";streamedText="";
+            phase="acting";status=sharing?"Starting window control":action.args.op==="apply"?"Arranging windows":action.args.op==="forget"?"Removing layout":"Saving layout";
+            pendingPayload=JSON.stringify({action,desktop:Preferences.lumaDesktop,terminal:Preferences.terminal,
+                applications:sharing?[]:Apps.apps.map(a=>({id:a.id,name:a.name})),model:Preferences.searchAiModel,
+                aiEnabled:Preferences.searchAiEnabled,systemAccess:Preferences.lumaSystem,currentWindowAllowed:Preferences.lumaWindowContext});
+            worker.command=["python3",backend,"desktop"];worker.running=true;return;
+        }
         if(action.name==="system_step"){
             if(!Preferences.lumaSystem||typeof action.args?.id!=="string"||!/^[a-f0-9]{32}$/.test(action.args.id))return;
             mark(index,"requested");received=false;error="";autoLocal=false;streamId="";streamedText="";phase="reading";status="Continuing task";
-            pendingPayload=JSON.stringify({token:action.args.id,context:context(),accessMode:Preferences.lumaAccess});worker.command=["python3",backend,"resume"];worker.running=true;return;
+            pendingPayload=JSON.stringify({token:action.args.id,context:context(),accessMode:localSession?"review":Preferences.lumaAccess});worker.command=["python3",backend,"resume"];worker.running=true;return;
         }
         const result=perform(action,index);
         settle(index,result);
@@ -243,6 +326,12 @@ Singleton {
         const status=!result.ok&&result.status!=="pending"?result.status||"failed":result.status||"requested";
         proposals=proposals.map((p,i)=>i===index?Object.assign({},p,{status,ticket:result.ticket||p.ticket||"",requestedAt:p.requestedAt||Date.now(),receiptExpired:false,resultId:result.id||p.resultId||"",revision:result.revision||p.revision||0,reminderId:p.name==="reminder"?result.id||p.reminderId||"":p.reminderId||""}):p);
         if(!final){save();return;}
+        if(localSession){
+            if(!result.ok)recordFailure(result.error||"Could not apply the shortcut.");
+            else if(!proposals.some(p=>["pending","requested"].includes(p.status)))phase="ready";
+            if(autoLocal&&proposals.length>1)applyAutomatic();
+            return;
+        }
         rememberTask(index);
         const receipt={at:Date.now()/1000,tool:{name:"desktop_action",purpose:action.label,action_name:action.name,action_args:JSON.stringify(action.args)},result};
         execution=execution.concat([receipt]);
@@ -259,14 +348,20 @@ Singleton {
             const undo=action.name==="appearance"?{mode:Theme.light?"light":"dark"}:{active:KeepAwake.active,until:KeepAwake.until};
             proposals=proposals.map((p,i)=>i===index?Object.assign({},p,{undo}):p);
         }
-        const result=DesktopActions.execute(action,proposalBatch+":"+index);
+        const result=DesktopActions.execute(action,proposalBatch+":"+index,proposalBatch);
         if(action.name==="awake")proposals=proposals.map((p,i)=>i===index?Object.assign({},p,{expectedUntil:KeepAwake.until}):p);
         return result;
     }
     Timer {interval:100;repeat:true;running:root.proposals.some(p=>p.status==="requested"&&p.ticket&&!p.receiptExpired);onTriggered:{
         for(let index=0;index<root.proposals.length;index++){
             const action=root.proposals[index];if(action.status!=="requested"||!action.ticket||action.receiptExpired)continue;
-            if(Date.now()-action.requestedAt>8000){root.proposals=root.proposals.map((p,i)=>i===index?Object.assign({},p,{receiptExpired:true}):p);root.save();continue;}
+            if(Date.now()-action.requestedAt>8000){
+                if(root.localSession){
+                    DesktopActions.cancelNavigation(root.proposalBatch);
+                    root.settle(index,{ok:false,status:"failed",error:"Couldn’t verify "+action.label});
+                }else root.proposals=root.proposals.map((p,i)=>i===index?Object.assign({},p,{receiptExpired:true}):p);
+                root.save();continue;
+            }
             const receipt=DesktopActions.receipt(action.ticket);
             if(["persisted","verified","failed","conflict","refused"].includes(receipt.status))root.settle(index,Object.assign({},receipt,{ok:["persisted","verified"].includes(receipt.status),ticket:action.ticket}));
         }
@@ -275,7 +370,7 @@ Singleton {
         const p=proposals[index];if(p?.name!=="reminder"||!canUndo(index)||Preferences.preview||Session.isLocked()||busy)return;
         const action=Object.assign({},p,{name:"reminder_remove",args:{id:p.reminderId,expectedRevision:p.revision},label:"Undo reminder",status:"pending",ticket:"",requestedAt:Date.now()});
         proposals=proposals.map((p,i)=>i===index?action:p);
-        settle(index,DesktopActions.execute(action,proposalBatch+":"+index+":undo"));
+        settle(index,DesktopActions.execute(action,proposalBatch+":"+index+":undo",proposalBatch));
     }
     function canUndo(index:int):bool {
         const p=proposals[index];if(!p)return false;
@@ -291,17 +386,29 @@ Singleton {
         else if(p.name==="awake"&&["done","verified"].includes(p.status)&&p.undo&&KeepAwake.active===p.args.enabled&&KeepAwake.until===p.expectedUntil){if(p.undo.active&&p.undo.until>Date.now())KeepAwake.setFor((p.undo.until-Date.now())/1000);else KeepAwake.setActive(p.undo.active&&!p.undo.until);mark(index,"undone");}
     }
     function receive(data:var):void {
+        if(root.localSession&&Voice.windowAccess){
+            if(data.event==="progress"){
+                Voice.trace(data.step);
+                if(Voice.openAiLive&&["observed","changed","unchanged","replan","blocked"].includes(data.step))
+                    Voice.outcome("progress",data.step);
+            }
+            else if(data.event==="phase"&&data.phase==="routing")Voice.trace("routing");
+            else if(data.event==="answer"||data.event==="error"){
+                if(data.event==="error"&&data.reason&&data.reason!=="error")Voice.trace(data.reason);
+                Voice.trace(data.event);
+            }
+        }
         if(data.event==="text"){root.streamedText=data.text||"";root.phase="composing";root.status="Writing";if(!streamFlush.running)streamFlush.start();}
         else if(data.event==="window_context"){root.currentWindow=data.window;}
         else if(data.event==="phase"){root.phase=data.phase;root.status=data.text;}
         else if(data.event==="usage"){root.requestCount=data.requests||0;}
         else if(data.event==="intent"){root.intent=data.intent||"auto";}
-        else if(data.event==="task"){root.taskToken=data.token||"";root.save();}
+        else if(data.event==="task"&&!root.localSession){root.taskToken=data.token||"";root.save();}
         else if(data.event==="execution"){
             root.execution=data.execution||[];
-            if(data.token)root.taskToken=data.token;
+            if(data.token&&!root.localSession)root.taskToken=data.token;
             const last=root.execution.slice(-1)[0];
-            if(last){
+            if(last&&!root.localSession){
                 const summary="Observed task steps: "+JSON.stringify(root.receipts(root.execution).map(e=>({tool:e.tool.name,purpose:e.tool.purpose,ok:e.result.ok,status:e.result.status,error:e.result.error,path:e.result.path,exitCode:e.result.exitCode})));
                 const index=root.messages.findIndex(m=>m.receiptBatch===root.taskToken&&m.hidden);
                 const receipt=root.turn("assistant",summary,true);receipt.receiptBatch=root.taskToken;
@@ -309,15 +416,27 @@ Singleton {
             }
         }
         else if(data.event==="answer"){
+            if(root.localSession&&Voice.windowAccess){
+                if(data.voiceContext)Voice.rememberWindow(data.voiceContext);
+                Voice.mailContext=data.mailContext?Object.assign({},data.mailContext,{until:Date.now()+120000}):{};
+            }
+            const appliedLayout=data.router==="workspace_mode"&&root.proposals[0]?.args?.op==="apply";
+            const privateReview=data.actions?.some(p=>p.name==="freefall");
+            if(privateReview)root.messages=root.messages.filter(m=>m.id!==root.proposalBatch);
+            if(root.localSession&&!data.actions?.length&&!appliedLayout)root.localReply=data.text||"";
             streamFlush.stop();root.received=true;root.requestCount=data.cached?0:data.requests??root.requestCount;
             if(root.streamId)root.messages=root.messages.map(m=>m.id===root.streamId?Object.assign({},m,{text:data.text,presentation:data.presentation||{},citations:data.citations||[],execution:root.receipts(data.execution||root.execution)}):m);
-            else if(data.text){const answer=root.turn("assistant",data.text,data.localTask===true,data.presentation,data.citations);answer.execution=root.receipts(data.execution||root.execution);root.messages=root.messages.concat([answer]).slice(-16);}
+            else if(data.text&&!privateReview&&!root.localSession){const answer=root.turn("assistant",data.text,data.localTask===true,data.presentation,data.citations);answer.execution=root.receipts(data.execution||root.execution);root.messages=root.messages.concat([answer]).slice(-16);}
             root.streamedText="";if(data.model)root.retryAt=0;
             root.proposals=data.actions||[];root.citations=data.citations||[];root.fileResults=data.files||[];root.liveMetrics=data.liveMetrics===true;if(data.execution)root.execution=data.execution;root.router=data.router||"";root.intent=data.intent||root.intent;root.answerModel=data.model??Preferences.searchAiModel;
-            root.pendingTask=data.pendingTask||null;root.taskExpires=root.pendingTask?Date.now()+120000:0;
-            root.autoLocal=(data.localTask===true||Preferences.lumaAccess==="full")&&root.proposals.length>0&&root.proposals.length<=4&&root.proposals.every(p=>p.review!==true&&!["system_step","note_delete","sleep","system","display","update","wifi_forget","bluetooth_forget"].includes(p.name));
+            root.pendingTask=root.localSession?null:data.pendingTask||null;root.taskExpires=root.pendingTask?Date.now()+120000:0;
+            const voiceActions=root.localSession&&Preferences.lumaVoiceAI&&Preferences.searchAiEnabled&&
+                root.proposals.every(p=>["workspace_switch","window_minimize","window_restore","window_focus","window_move"].includes(p.name)||
+                    ((data.router==="codex"||data.router==="learned")&&Preferences.lumaCodexPlanner&&["open_app","volume","brightness","audio_mute","media_play","media_pause","media_next","media_previous","media_stop","focus","focus_pause","focus_cancel","nightlight","peace"].includes(p.name)));
+            root.autoLocal=(data.localTask===true||((!root.localSession||voiceActions)&&Preferences.lumaAccess==="full"))&&root.proposals.length>0&&root.proposals.length<=4&&root.proposals.every(p=>p.review!==true&&!["system_step","note_delete","sleep","system","display","update","wifi_forget","bluetooth_forget"].includes(p.name));
             root.phase=root.proposals.length?"review":"ready";root.status="";root.save();root.answered();
-            if(!CanvasState.opened&&!Session.isLocked())Context.showLuma(true);
+            if(appliedLayout)CanvasState.close("escape");
+            else if(!CanvasState.opened&&!Session.isLocked()&&!root.localSession)Context.showLuma(true);
         } else if(data.event==="error"){streamFlush.stop();root.flushStream();root.streamedText="";root.received=true;root.recordFailure(data.text||"Could not complete request");root.retryAt=data.retryAt||0;root.status="";root.save();}
     }
     Process {
@@ -328,17 +447,13 @@ Singleton {
             try{root.receive(JSON.parse(line));}catch(e){root.error="Could not read assistant response";root.phase="error";}
         }}
         onExited:code=>{root.cancelPending=false;if(!root.received){streamFlush.stop();root.flushStream();root.streamedText="";root.recordFailure("Assistant stopped before answering.");root.save();}root.status="";
-            if(root.autoLocal){const expected=root.proposals[0];Qt.callLater(()=>{
-                if(root.proposals[0]!==expected){root.autoLocal=false;return;}
-                for(let i=0;i<root.proposals.length;i++)root.apply(i);root.autoLocal=false;
-                if(root.proposals.some(p=>p.status==="failed")){root.error=Reminders.error||"Couldn’t apply part of this request. Check the device or feature availability.";root.phase="error";}
-            });}
+            root.applyAutomatic();
             root.refreshUsage();}
     }
     Timer {id:streamFlush;interval:70;onTriggered:root.flushStream()}
     onRetryAtChanged:retryNow=Date.now()
     Timer {interval:1000;repeat:true;running:root.retryAt>root.retryNow/1000;onTriggered:root.retryNow=Date.now()}
-    Timer {interval:8000;repeat:true;running:root.busy&&!CanvasState.opened&&!Session.isLocked()&&!IslandState.menuOpen&&!IslandState.settingsOpen;onTriggered:Context.showLuma(false)}
+    Timer {interval:8000;repeat:true;running:root.busy&&!root.localSession&&!CanvasState.opened&&!Session.isLocked()&&!IslandState.menuOpen&&!IslandState.settingsOpen;onTriggered:Context.showLuma(false)}
     Timer {id:saveDelay;interval:80;onTriggered:{if(saver.running){restart();return;}saver.command=["python3",root.backend,root.clearing?"clear":"save"];saver.payload=root.pendingSave;root.pendingSave="";root.clearing=false;saver.running=true;}}
     Process {id:saver;property string payload:"";stdinEnabled:true;onExited:code=>{if(code!==0)root.error="Could not save conversation on this PC.";}onStarted:if(command[2]==="save"){write(payload+"\n");payload="";}}
     Process {id:memoryWriter;onExited:code=>{if(code!==0)root.memoryError="Could not save personal notes on this PC.";}command:["python3",root.backend,"memory"];stdinEnabled:true;onStarted:{write(JSON.stringify(root.pendingMemory)+"\n");root.pendingMemory="";}}
@@ -349,7 +464,15 @@ Singleton {
     Process {command:["python3",root.backend,"state"];running:!Preferences.preview
         stdout:StdioCollector {onStreamFinished:{try{const d=JSON.parse(text);root.messages=Preferences.lumaRemember?d.messages||[]:[];root.conversations=Preferences.lumaRemember?d.threads||[]:[];root.conversationId=d.active||"";root.citations=Preferences.lumaRemember?d.citations||[]:[];if(Preferences.lumaRemember)root.restoreTasks(d.taskContext);root.memory=d.memory||"";}catch(e){root.error="Could not restore conversation";}root.loaded=true;}}
     }
-    Connections {target:Preferences;function onLumaRememberChanged(){if(!Preferences.lumaRemember){root.clearing=true;root.pendingSave="";saveDelay.restart();}}}
+    readonly property bool sharingWindow:worker.running&&worker.command[2]==="desktop"&&proposals[0]?.name==="freefall"
+    Connections {
+        target:Preferences
+        function onLumaRememberChanged(){if(!Preferences.lumaRemember){root.clearing=true;root.pendingSave="";saveDelay.restart();}}
+        function onLumaDesktopChanged(){if(!Preferences.lumaDesktop&&worker.running&&worker.command[2]==="desktop")root.cancel();}
+        function onLumaWindowContextChanged(){if(!Preferences.lumaWindowContext&&root.sharingWindow)root.cancel();}
+        function onLumaSystemChanged(){if(!Preferences.lumaSystem&&root.sharingWindow)root.cancel();}
+        function onSearchAiEnabledChanged(){if(!Preferences.searchAiEnabled&&root.sharingWindow)root.cancel();}
+    }
     Connections {target:KeepAwake;function onErrorChanged(){if(KeepAwake.error&&root.proposals.some(p=>p.name==="awake"&&["done","verified"].includes(p.status))){root.proposals=root.proposals.map(p=>p.name==="awake"?Object.assign({},p,{status:"failed"}):p);root.error=KeepAwake.error;root.phase="error";}}}
     Connections {target:Reminders;function onErrorChanged(){if(Reminders.error&&root.proposals.some(p=>p.name==="reminder"&&["scheduled","persisted"].includes(p.status))){root.error="Reminder is active, but could not be saved: "+Reminders.error;root.phase="error";}}}
     Connections {target:Session;function onLockedChanged(){if(Session.locked&&root.busy)root.cancel();}}

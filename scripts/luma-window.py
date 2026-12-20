@@ -164,14 +164,8 @@ def read_document(window):
         return None, "Document accessibility is unavailable, unsupported or ambiguous."
 
 
-def capture(window=None, page=False, generation=None, capture_directory=None):
-    if window is None:
-        window = json.loads(subprocess.check_output(["hyprctl", "activewindow", "-j"], timeout=2))
-    if not window.get("address") or window.get("class", "").lower() in {"quickshell", "modesty"}:
-        raise ValueError("No application window is available")
-    if page:
-        native_private(generation)
-        validate_target(window)
+def capture_source(window):
+    validate_target(window)
     source = Path(__file__).with_name("window-toplevel.c")
     protocol = Path("/usr/share/wayland-protocols/staging/ext-foreign-toplevel-list/ext-foreign-toplevel-list-v1.xml")
     cache = Path(os.environ.get("XDG_CACHE_HOME", Path.home()/".cache"))/"modesty"/"window-context"
@@ -188,30 +182,54 @@ def capture(window=None, page=False, generation=None, capture_directory=None):
     identifier = subprocess.check_output([str(binary)], env=env, timeout=3, text=True).strip()
     if not identifier:
         raise ValueError("This compositor cannot capture the application directly")
+    return identifier, cache
+
+
+def live_jpeg(window):
+    if not window.get("stableId"):
+        raise ValueError("Missing stable window identity")
+    identifier, _ = capture_source(window)
+    validate_target(window)
+    frame = subprocess.check_output(["grim", "-T", identifier, "-s", "0.55", "-t", "jpeg", "-q", "72", "-"],
+                                    timeout=1, stderr=subprocess.DEVNULL)
+    if not (4 < len(frame) <= 1_500_000 and frame.startswith(b"\xff\xd8") and frame.endswith(b"\xff\xd9")):
+        raise ValueError("Invalid window frame")
+    if capture_source(window)[0] != identifier:
+        raise ValueError("Live window changed")
+    return frame
+
+
+def capture(window=None, page=False, generation=None, capture_directory=None):
+    if window is None:
+        window = json.loads(subprocess.check_output(["hyprctl", "activewindow", "-j"], timeout=2))
+    if not window.get("address") or window.get("class", "").lower() in {"quickshell", "modesty"}:
+        raise ValueError("No application window is available")
+    if page:
+        native_private(generation)
+    identifier, cache = capture_source(window)
     with tempfile.NamedTemporaryFile(dir=capture_directory or cache, suffix=".png", delete=False) as stream:
         path = Path(stream.name)
     def cancelled(signum, frame):
         path.unlink(missing_ok=True)
         raise SystemExit(1)
-    if page:
-        signal.signal(signal.SIGTERM, cancelled)
+    signal.signal(signal.SIGTERM, cancelled)
     try:
         if page:
             native_private(generation)
-            validate_target(window)
+        validate_target(window)
         subprocess.run(["grim", "-T", identifier, "-l", "1", str(path)], check=True, capture_output=True, timeout=5)
         path.chmod(0o600)
         with path.open("rb") as stream:
             if stream.read(8) != b"\x89PNG\r\n\x1a\n" or not 8 < path.stat().st_size <= 12_000_000:
                 raise ValueError("Invalid application image")
         result = {"path": str(path), "app": window["class"], "title": window.get("title", "")[:240], "capturedAt": time.time()}
+        validate_target(window)
         if page:
-            validate_target(window)
             native_private(generation)
             document, reason = read_document(window)
             native_private(generation)
             validate_target(window)
-            final_identifier = subprocess.check_output([str(binary)], env=env, timeout=3, text=True).strip()
+            final_identifier, _ = capture_source(window)
             if identifier != final_identifier:
                 raise ValueError("Analyze Page source changed")
             result.update(scope="document_text" if document else "visible_window", limits=LIMITS,

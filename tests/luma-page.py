@@ -150,6 +150,19 @@ with tempfile.TemporaryDirectory() as temporary:
         assert command[:2]==['grim','-T'] and command[2]=='capture-id'
         Path(command[-1]).write_bytes(PNG)
     with patch.dict(os.environ,XDG_CACHE_HOME=temporary),patch.object(window.subprocess,'run',side_effect=grim),patch.object(window.subprocess,'check_output',side_effect=metadata),patch.object(window,'read_document',return_value=(None,'Unsupported fixture')):
+        def live(command,**kwargs):
+            if command[0]!='grim':
+                return metadata(command,**kwargs)
+            assert command[:3]==['grim','-T','capture-id'] and command[-1]=='-' and 'jpeg' in command
+            return b'\xff\xd8fixture\xff\xd9'
+        with patch.object(window.subprocess,'check_output',side_effect=live):
+            assert window.live_jpeg(TARGET)==b'\xff\xd8fixture\xff\xd9'
+            rejects(lambda:window.live_jpeg(dict(TARGET,stableId='')))
+            with patch.object(window,'capture_source',side_effect=[('capture-id',cache),('other',cache)]):
+                rejects(lambda:window.live_jpeg(TARGET))
+            with patch.object(window,'validate_target',side_effect=[None,None,ValueError('Focus changed')]):
+                rejects(lambda:window.live_jpeg(TARGET))
+            assert not list(cache.glob('*.jpg')) and not list(cache.glob('*.png'))
         result=window.capture(TARGET,True,42)
         assert result['scope']=='visible_window' and result['fallbackReason']=='Unsupported fixture'
         Path(result['path']).unlink()

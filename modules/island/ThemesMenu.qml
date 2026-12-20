@@ -52,8 +52,9 @@ FocusScope {
             themeId: choice.id, title: choice.label, paletteName: choice.palette,
             artwork: choice.image, description: choice.kind
         })), "themeId");
-        Qt.callLater(root.reveal, false);
+        deferredReveal.restart();
     }
+    Timer { id: deferredReveal; interval: 0; onTriggered: root.reveal(false) }
     function reveal(animated: bool): void {
         const top = Math.max(0, selectedIndex) * (compactHeight + rowGap);
         const fullHeight = choices.length ? (choices.length - 1) * (compactHeight + rowGap) + expandedHeight : 0;
@@ -97,7 +98,7 @@ FocusScope {
 
     onActiveFocusChanged: if (activeFocus) search.editor.forceActiveFocus()
     onChoicesChanged: if (ready) syncRows()
-    onActiveIdChanged: if (ready && !selectedId) Qt.callLater(root.reveal, false)
+    onActiveIdChanged: if (ready && !selectedId) deferredReveal.restart()
     Component.onCompleted: {
         ready = true;
         syncRows();
@@ -164,7 +165,7 @@ FocusScope {
                 root.followSelection = false;
                 scroll.reset(scroll.value);
             }
-            onHeightChanged: if (root.ready) Qt.callLater(root.reveal, false)
+            onHeightChanged: if (root.ready) deferredReveal.restart()
             onContentHeightChanged: if (root.followSelection) Qt.callLater(root.applyScroll)
 
             HoverHandler {

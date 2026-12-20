@@ -37,7 +37,19 @@ Scope {
 
     GlobalShortcut { appid: root.client; name: "settings"; description: "Modesty Settings"; onPressed: IslandState.toggle("settings") }
     GlobalShortcut { appid: "modesty"; name: "canvas"; description: "Quick Search"; onPressed: CanvasState.toggle() }
-    GlobalShortcut { appid: "modesty"; name: "voice"; description: "Luma hold-to-talk"; onPressed: Voice.begin(); onReleased: Voice.release() }
+    Timer { id: voiceDebounce; interval: 100 }
+    Timer { id: voiceHeld; interval: 800 }
+    GlobalShortcut {
+        appid: "modesty"; name: "voice"; description: "Toggle Luma listening"
+        onPressed: {
+            const repeated=voiceHeld.running||voiceDebounce.running;
+            voiceHeld.restart();
+            if(repeated)return;
+            voiceDebounce.start();
+            Voice.toggleListening();
+        }
+        onReleased: voiceHeld.stop()
+    }
 
     GlobalShortcut {
         appid: root.client

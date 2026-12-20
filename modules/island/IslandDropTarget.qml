@@ -20,7 +20,7 @@ PanelWindow {
         const presentedWidth=root.interactive?clockHit.width:clock.restingWidth;
         const width=Math.max(presentedWidth,(sourceIsland.surface.dockProgress??0)>0?clockHit.width:IslandState.sizes.dropcue[0]);
         const p=clockHit.mapToItem(sourceIsland.surface.parent,(clockHit.width-width)/2-6,0);
-        return Qt.rect(Math.floor(p.x),Math.floor(p.y),Math.ceil((width+12)*Preferences.uiScale),Math.ceil((Preferences.barHeight+7)*Preferences.uiScale));
+        return Qt.rect(Math.floor(p.x),Math.floor(p.y),Math.ceil((width+12)*Preferences.uiScale),Math.ceil((clockHit.height+7)*Preferences.uiScale));
     }
     function hold():void {
         if(!holding&&!completing)heldBox=liveBox;
@@ -65,7 +65,7 @@ PanelWindow {
     Item {
         id:hit;anchors.fill:parent
         // Capture the visible clock, leaving neighbouring pill edges untouched.
-        Item {id:clockInput;x:(parent.width-width)/2;width:root.holding||root.completing?parent.width-12*Preferences.uiScale:root.clockHit.width*Preferences.uiScale;height:root.holding||root.completing?parent.height:Preferences.barHeight*Preferences.uiScale}
+        Item {id:clockInput;x:(parent.width-width)/2;width:root.holding||root.completing?parent.width-12*Preferences.uiScale:root.clockHit.width*Preferences.uiScale;height:root.holding||root.completing?parent.height:root.clockHit.height*Preferences.uiScale}
         HoverHandler {enabled:root.interactive;onHoveredChanged:IslandState.hover("clock",hovered)}
         PillInput {
             id:clockTouch
@@ -76,7 +76,7 @@ PanelWindow {
                 root.clock.activated(p.x);
             }
         }
-        TapHandler {enabled:root.interactive;acceptedButtons:Qt.RightButton;onTapped:IslandState.menuOpen?IslandState.dismissCurrent():IslandState.openMenu("quicksettings")}
+        TapHandler {enabled:root.interactive;acceptedButtons:Qt.RightButton;onTapped:Voice.handsFree?Voice.details():IslandState.menuOpen?IslandState.dismissCurrent():IslandState.openMenu("quicksettings")}
         DropArea {
             anchors.fill:parent;z:100;enabled:root.interactive&&(root.completing||!IslandDrop.busy)
             // Clearing the cue changes interactive; finish after its binding settles.

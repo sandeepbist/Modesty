@@ -5,6 +5,8 @@ import Quickshell
 Singleton {
     id: root
     property bool opened: false
+    property bool hasDraft: false
+    property string closeReason: ""
     property string mode:"public"
     readonly property bool protectedSession:mode!=="public"
     readonly property bool privateSession:opened&&mode==="private"
@@ -39,7 +41,7 @@ Singleton {
     function close(reason="incidental"): void {
         const safety=["escape","lock","shutdown","protection-loss","mode-change","target-gone","monitor-gone","focus-replaced"].includes(reason);
         if(privateSession&&!safety)return;
-        pendingOpen=false;pendingConversation=false;
+        closeReason=reason;pendingOpen=false;pendingConversation=false;
         if(privateSession)LumaCapture.closePrivate(reason);
         opened=false;
     }

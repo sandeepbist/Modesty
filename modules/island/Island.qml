@@ -19,7 +19,9 @@ PanelWindow {
         return /^(flameshot|org\.flameshot\.Flameshot)$/i.test(c.class || "")
             && /^flameshot$/i.test(c.title || "") && c.mapped !== false;
     })
-    readonly property bool hiddenByFullscreen: captureActive || (fullscreen && !IslandState.menuOpen && !Tray.open)
+    readonly property bool hiddenByFullscreen: captureActive || (fullscreen && !IslandState.menuOpen && !Tray.open && !IslandState.voiceStop)
+    onCaptureActiveChanged: if(captureActive&&Voice.handsFree)Voice.cancel()
+    Connections {target:Voice;function onHandsFreeChanged(){if(Voice.handsFree&&root.captureActive)Voice.cancel();}}
     readonly property bool sessionBlocked: Session.locked || Session.secure
     readonly property bool preparingUnlock: Session.unlocking === true && Preferences.lockScreenStyle === "modern"
     readonly property bool inputAllowed: !sessionBlocked && surface.visible && !captureActive && !hiddenByFullscreen

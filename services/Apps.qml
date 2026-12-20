@@ -16,10 +16,10 @@ Singleton {
         nameSearch:Fuzzy.prepare(a.name),
         metadataSearch:Fuzzy.prepare([a.genericName,a.comment,...a.keywords,a.id].join(" "))
     }))
-    function launch(app): void {
+    function launch(app,complete=null): void {
         if (Preferences.preview || launching || !app) return;
         error="";
-        launcher.appId=app.id;
+        launcher.appId=app.id;launcher.complete=complete;
         launcher.command=["python3",Qt.resolvedUrl("../scripts/launch-app.py").toString().replace("file://",""),app.id,Preferences.terminal];
         launcher.running=true;
     }
@@ -40,9 +40,13 @@ Singleton {
     Process {
         id:launcher
         property string appId:""
+        property var complete:null
         stdout:StdioCollector {onStreamFinished:{try{const result=JSON.parse(text);if(!result.ok)root.error=result.error;}catch(e){root.error="Couldn't start this application";}}}
         onExited:code=>{
-            if(code!==0){if(!root.error)root.error="Couldn't start this application";return;}
+            const callback=complete;complete=null;
+            if(code!==0&&!root.error)root.error="Couldn't start this application";
+            if(callback)callback(root.error);
+            if(root.error)return;
             if(Preferences.rememberApps){root.usage=Object.assign({},root.usage,{[appId]:(root.usage[appId]||0)+1});usageFile.setText(JSON.stringify(root.usage));}
             root.launched();
         }

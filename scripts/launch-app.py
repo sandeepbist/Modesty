@@ -3,7 +3,7 @@
 import json, os, re, shutil, subprocess, sys, time
 from desktop_environment import clean_environment
 
-def launch(identifier, terminal='foot'):
+def launch(identifier, terminal='foot', uri=None):
     import gi
     gi.require_version('Gio', '2.0')
     gi.require_version('GioUnix', '2.0')
@@ -29,7 +29,7 @@ def launch(identifier, terminal='foot'):
     context = Gio.AppLaunchContext()
     # App output must not retain or corrupt the launcher's JSON reply pipes.
     with open(os.devnull, 'r+b', buffering=0) as streams:
-        if not entry.launch_uris_as_manager_with_fds([], context, GLib.SpawnFlags.SEARCH_PATH,
+        if not entry.launch_uris_as_manager_with_fds([uri] if uri else [], context, GLib.SpawnFlags.SEARCH_PATH,
                 None, None, None, None, streams.fileno(), streams.fileno(), streams.fileno()):
             raise RuntimeError('The application could not be started')
     return {'ok': True, 'id': identifier}
@@ -68,6 +68,13 @@ def close_app(identifier):
         'note':'An application may be waiting for an unsaved-work dialog.' if remaining else ''}
 
 if __name__ == '__main__':
-    try: print(json.dumps(close_app(sys.argv[2]) if sys.argv[1]=='--close' else launch(sys.argv[1],sys.argv[2] if len(sys.argv)>2 else 'foot')),flush=True)
+    try:
+        if sys.argv[1] == '--close':
+            result = close_app(sys.argv[2])
+        elif sys.argv[2:] == ['--location']:
+            result = launch(sys.argv[1], uri=sys.stdin.read())
+        else:
+            result = launch(sys.argv[1], sys.argv[2] if len(sys.argv)>2 else 'foot')
+        print(json.dumps(result), flush=True)
     except Exception as error:
         print(json.dumps({'ok':False,'error':str(error)}),flush=True);sys.exit(1)

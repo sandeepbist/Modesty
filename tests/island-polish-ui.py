@@ -27,6 +27,7 @@ ShellRoot {
     }
     function exercise() {
         Preferences.motion="gentle";Preferences.motionSpeed=1.15;Preferences.uiScale=.9;
+        Audio.directCameras=[{directCamera:true,label:"Privacy fixture"}];
         Preferences.barHeight=35;Preferences.collapsedWidth=105;Preferences.clusterGap=8;
         Preferences.innerPadding=15;Preferences.expandedRadius=30;Preferences.mediaAutoHide=false;
         for(const output of [800,640])for(const name of ["quicksettings","media"]) {

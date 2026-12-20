@@ -35,7 +35,7 @@ def clean_messages(messages):
              "citations": clean_citations(m.get("citations")) if m["role"] == "assistant" else [],
              "execution": clean_execution(m.get("execution")) if m["role"] == "assistant" else [],
              "failed": m.get("failed") is True,
-             **({"requestKind": "analyze_page"} if m["role"] == "user" and m.get("requestKind") == "analyze_page" else {})} for m in messages[-16:]
+             **({"requestKind": m["requestKind"]} if m["role"] == "user" and m.get("requestKind") in ("analyze_page", "voice") else {})} for m in messages[-16:]
             if isinstance(m, dict) and m.get("role") in {"user", "assistant"} and isinstance(m.get("text"), str)][:16]
 
 

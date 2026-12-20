@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Launch installed Codex with the account selected in Modesty."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -33,23 +34,42 @@ def main():
         install(command, original)
         return
 
-    if 'CODEX_HOME' not in os.environ and args[:1] != ['app-server']:
+    luma = Path(sys.argv[0]).name == 'modesty-codex' and args[:1] == ['--luma-app-server']
+    if luma:
+        args[0] = 'app-server'
+        os.environ.pop('CODEX_HOME', None)
+        os.environ.pop('CODEX_SQLITE_HOME', None)
+    if 'CODEX_HOME' not in os.environ and (luma or args[:1] != ['app-server']):
         state = Path(os.environ.get('XDG_STATE_HOME') or home / '.local/state')
+        expected = os.environ.pop('MODESTY_LUMA_ACCOUNT', None) if luma else None
         try:
-            selection = json.loads((state / 'modesty/codex-cli.json').read_text())
+            raw = (state / 'modesty/codex-cli.json').read_bytes()
+            if luma and hashlib.sha256(raw).hexdigest() != expected:
+                raise ValueError('Codex account changed during startup')
+            selection = json.loads(raw)
             directory = selection['directory']
             if not os.path.isabs(directory) or not Path(directory).is_dir():
                 raise ValueError('Selected Codex home is unavailable')
         except FileNotFoundError:
-            pass
+            if luma and expected != 'default':
+                raise SystemExit('Codex selection is no longer available.')
         except (OSError, ValueError, KeyError, TypeError) as error:
             raise SystemExit(f'Modesty could not load the selected Codex account: {error}') from None
         else:
             os.environ['CODEX_HOME'] = directory
             if selection.get('fileAuth') is True:
-                if selection.get('sqliteHome'):
+                if not luma and selection.get('sqliteHome'):
                     os.environ.setdefault('CODEX_SQLITE_HOME', selection['sqliteHome'])
                 args = ['-c', 'cli_auth_credentials_store="file"', *args]
+
+    if luma:
+        auth = Path(os.environ.get('CODEX_HOME') or home/'.codex')/'auth.json'
+        if not auth.is_file():
+            raise SystemExit('Selected Codex account needs a file-backed sign-in.')
+        isolated = Path.cwd()/'codex-home'
+        isolated.mkdir(mode=0o700)
+        (isolated/'auth.json').symlink_to(auth)
+        os.environ['CODEX_HOME'] = str(isolated)
 
     # T3 starts app-server with an explicit shadow home, including older profiles.
     if 'CODEX_HOME' in os.environ and 'CODEX_SQLITE_HOME' not in os.environ:

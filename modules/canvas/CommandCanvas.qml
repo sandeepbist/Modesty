@@ -122,6 +122,7 @@ PanelWindow {
     property string queuedAsk:""
     property string semanticPerformanceQuery:""
     property string voiceDraft:""
+    Binding {target:CanvasState;property:"hasDraft";value:CanvasState.opened&&!!input.text.trim()}
     property string displayedVoiceText:""
     property string displayedVoiceStatus:"Listening"
     property string displayedVoiceError:""
@@ -137,7 +138,8 @@ PanelWindow {
     readonly property string requestText:query.trim().replace(/^(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?/i,"")
     // Conservative typing hint only; Jev resolves meaning on submitted requests.
     readonly property bool diagnosticQuery:/\b(?:slow(?:er|ing|down|ness)?|sluggish|lags?|laggy|lagg?ing|stutters?|stuttering|freezing|frozen|unresponsive|performance|cpu usage|ram usage|memory usage|resource usage|disk usage|system load)\b/i.test(requestText)||!!semanticPerformanceQuery&&semanticPerformanceQuery===query.trim()
-    readonly property bool commandQuery:diagnosticQuery||/^(?:remind\s+me\b|(?:set|add|create|schedule)\b|(?:change|switch|turn|adjust)\b|(?:stay|keep)\b|(?:open|launch|start|pause|resume|cancel|stop)\b|(?:play\s+music|next\s+track|skip\s+song|previous\s+track)\b)/i.test(requestText)
+    readonly property bool windowRequest:/^(?:(?:please|will you)[, ]+)?(?:(?:double|right)[ -])?(?:click|scroll|type|enter|guide|walk me|help me|show me|find|where)\b/i.test(requestText)
+    readonly property bool commandQuery:diagnosticQuery||windowRequest||/\bmodes?\b|^free ?fall\b|\bsnap\b.*zoom/i.test(requestText)||/^(?:remind\s+me\b|(?:set|add|create|schedule)\b|(?:change|switch|turn|adjust|lower|raise|increase|decrease|volume|brightness)\b|(?:stay|keep)\b|(?:open|launch|start|paused?|resumed?|cancel|stop)\b|(?:play\s+music|next\s+track|skip\s+song|previous\s+track)\b)/i.test(requestText)
     readonly property bool currentQuery:/\b(?:latest|news|today|current|recent|breaking|this week|this month|updates?)\b/i.test(query)
     readonly property bool onlineEligible:!Voice.active&&(scope==="web"&&provider==="web"||scope==="all"&&currentQuery&&!commandQuery)
     readonly property bool autoQueryReady:query.trim().length>=6&&!/\b(?:is|are|was|were|the|a|an|of|for|to|in|on|from|and|with|my|please|me)$/i.test(query.trim())
@@ -315,7 +317,7 @@ PanelWindow {
         if(answerHasText&&(answerExpanded||!results.length)){answerExpanded=!answerExpanded;return;}
         activate(results[selected]);
     }
-    function ask(): void {
+    function ask(spoken=false): void {
         if(Voice.active)return;
         const value=query.trim();
         const intent=scope==="web"?"research":scope==="files"||scope==="content"?"local":"auto";
@@ -328,7 +330,7 @@ PanelWindow {
         // Stop obsolete preview work; one request now owns the answer.
         answerDelay.stop();answerRevealDelay.stop();
         answerWorker.running=false;
-        if(ready&&Luma.usePreview(value,ready)||Luma.send(value,intent))input.clear();
+        if(ready&&Luma.usePreview(value,ready)||Luma.send(value,intent,null,spoken))input.clear();
     }
     function analyzePage():void {
         if(!Luma.pageAvailable)return;
@@ -505,7 +507,7 @@ PanelWindow {
             window.previewPath="";window.actionBar=false;
             input.forceActiveFocus();
         }
-        function onTranscriptChanged(){if(Voice.active){input.text=[window.voiceDraft.trim(),Voice.transcript].filter(Boolean).join(" ");window.retainVoice();}}
+        function onTranscriptChanged(){if(Voice.active&&!Voice.handsFree){input.text=[window.voiceDraft.trim(),Voice.transcript].filter(Boolean).join(" ");window.retainVoice();}}
         function onPhaseChanged(){window.retainVoice();}
         function onReadyChanged(){window.retainVoice();}
         function onErrorChanged(){window.retainVoice();}
@@ -513,8 +515,8 @@ PanelWindow {
         function onSubmitted(text){
             input.text=[window.voiceDraft.trim(),text].filter(Boolean).join(" ");
             window.voiceDraft="";window.selectedScope="all";
-            // One finalized utterance owns one request; no partial calls or quota use.
-            window.ask();input.forceActiveFocus();
+            // Only the final transcript may go to a provider.
+            window.ask(true);input.forceActiveFocus();
         }
     }
     NumberAnimation {id:travel;target:window;property:"travelProgress";easing.type:Easing.Linear;onFinished:{if(Math.abs(window.travelProgress-to)<.001)window.travelPhase="";if(!CanvasState.opened)closeCleanup.restart();}}
@@ -762,6 +764,16 @@ PanelWindow {
                     visible:CanvasState.privateSession&&LumaCapture.privateReady
                     enabled:Luma.pageAvailable
                     onClicked:window.analyzePage()
+                }
+                IconButton {
+                    objectName:"lumaHandsFree"
+                    anchors.right:parent.right;anchors.rightMargin:CanvasState.privateSession?76:38;anchors.verticalCenter:parent.verticalCenter
+                    icon:"mic";size:18;color:Theme.accent
+                    label:"Start listening in the pill · tap the pill to stop"
+                    Accessible.description:label
+                    visible:Preferences.lumaVoice&&Preferences.lumaDesktop&&!input.text.trim()&&!Luma.attachments.length&&!Luma.sharedText
+                    enabled:!Luma.busy&&!Voice.active&&!Preferences.preview&&!Session.isLocked()
+                    onClicked:Voice.startHandsFree()
                 }
                 IconButton {
                     id:sendButton;anchors.right:parent.right;anchors.rightMargin:CanvasState.privateSession?76:38;anchors.verticalCenter:parent.verticalCenter

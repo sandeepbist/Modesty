@@ -179,7 +179,7 @@ ShellRoot {
         if(phase===0) {
             check(!!viewport&&viewport.contentWidth>=280&&viewport.contentHeight>=166,"Media content shrinks into overlapping controls");
             previous=walk(card).find(item=>item.label==="Previous track");
-            repeatButton=walk(card).find(item=>item.label?.startsWith("Repeat unavailable"));
+            repeatButton=walk(card).find(item=>item.label===Media.repeatLabel);
             check(!!previous&&!!repeatButton,"Playback controls missing");
             const playback=previous.parent;playback.visible=true;
             for(const button of playback.children)button.enabled=true;

@@ -36,6 +36,7 @@ Item {
     property bool expanded: panel !== "idle"
     property bool inlineContext: false
     property bool continuousWidth: false
+    property bool continuousHeight: false
     readonly property bool resizing: widthMotion.running || levelWidthMotion.running || heightMotion.running
     readonly property alias capsule: capsule
     readonly property Item popupInputRegion: {
@@ -53,7 +54,7 @@ Item {
         height: width > 0 ? root.height + 7 : 0
     }
     default property alias restingContent: rest.data
-    readonly property bool nearRest: width <= restingWidth * 1.1 && height <= Preferences.barHeight * 1.1
+    readonly property bool nearRest: width <= restingWidth * 1.1 && height <= (continuousHeight ? targetHeight : Preferences.barHeight) * 1.1
     readonly property bool restingHovered: !expanded && nearRest && IslandState.pointerInside && IslandState.hoverStage === stage
     readonly property bool contentVisible: {
         for(let i=0;i<contentPanes.count;i++)if(contentPanes.itemAt(i)?.opacity>.01)return true;
@@ -92,7 +93,7 @@ Item {
         return {name:stage,panel,x,y,width,height,targetWidth,targetHeight,radius:capsule.radius,visible,scale,hoverLift,restingHovered,restWidth:rest.width,restHeight:rest.height,restOpacity:rest.opacity,entries};
     }
     property real apertureWidth: widthMotion.value
-    property real apertureHeight: heightMotion.value
+    property real apertureHeight: continuousHeight ? targetHeight : heightMotion.value
     Component.onCompleted: apertureWidth = widthMotion.value
     onTargetWidthChanged: if (inlineContext || continuousWidth) apertureWidth = targetWidth
     function transferWidth(): void {
@@ -117,6 +118,7 @@ Item {
     Behavior on apertureWidth {enabled:widthMotion.available&&root.inlineContext&&!root.continuousWidth;SmoothedAnimation {id:levelWidthMotion;velocity:-1;duration:root.expanded?Tokens.morphDuration:Tokens.collapseDuration;reversingMode:SmoothedAnimation.Immediate}}
     FrameSpring {
         id:heightMotion;owner:root;targetValue:root.targetHeight
+        enabled:available&&!root.continuousHeight
         frequency:root.settlingHeight ? Tokens.panelSpringFrequency + .35 : Tokens.panelDepthFrequency + .25
         dampingRatio:Tokens.panelSpringDamping
         minimumValue:root.settlingHeight ? -Infinity : root.minimumHeight;maximumValue:root.maximumHeight
@@ -266,7 +268,9 @@ Item {
                     owner: root.parent
                     enabled: available && root.visible
                     targetValue: content.selected && content.status === Loader.Ready && !root.blockingOutgoingContent ? 1 : 0
-                    frequency: !content.disclosure ? 8 : !content.selected && root.showingDisclosure ? 7 : 5.2
+                    // Let the incoming picker fill the wider aperture before its predecessor fades.
+                    frequency: !content.disclosure ? 8 : !content.selected && root.showingDisclosure
+                        ? (content.picker && ["themes","wallpapers"].includes(root.panel) ? 3.8 : 7) : 5.2
                     dampingRatio: Tokens.panelSpringDamping
                     minimumValue: 0
                     positionTolerance: .001
@@ -290,5 +294,5 @@ Item {
         shortcut: root.panel === "idle" ? root.shortcut : ""
         onTapped: localX => root.activated(localX - 6)
     }
-    TapHandler { acceptedButtons: Qt.RightButton; onTapped: IslandState.menuOpen ? IslandState.dismissCurrent() : IslandState.openMenu("quicksettings") }
+    TapHandler { acceptedButtons: Qt.RightButton; onTapped: root.stage==="clock"&&Voice.handsFree ? Voice.details() : IslandState.menuOpen ? IslandState.dismissCurrent() : IslandState.openMenu("quicksettings") }
 }

@@ -20,6 +20,7 @@ ShellRoot {
     property var launcherItem
     property var wifiItem
     property real closeOpacity: 0
+    property real closeScale: 0
     property bool overlappingPanes: false
     property double deadline: Date.now() + 15000
     FloatingWindow {
@@ -83,13 +84,14 @@ ShellRoot {
                 near(pane("clock").visibleScale, .7, "Partial opening scale");
                 check(!pane("clock").presented && pane("clock").opacity > .1, "Partial opening did not reveal");
                 closeOpacity = pane("clock").opacity;
+                closeScale = pane("clock").transform[0].xScale;
                 const openingReveal = pane("clock").revealAmount;
                 stage.panel = "idle";
                 near(pane("clock").outgoingScale, .7, "Close snapshot raced selection");
                 near(pane("clock").outgoingReveal, openingReveal, "Close reveal snapshot");
                 geometry(.4); next();
             } else if (phase === 2) {
-                near(pane("clock").transform[0].xScale, .975 + .025 * .7, "Outgoing content changed size during close");
+                near(pane("clock").transform[0].xScale, closeScale, "Outgoing content changed size during close");
                 check(pane("clock").opacity > 0 && pane("clock").opacity < closeOpacity, "Outgoing fade lost");
                 const scale=pane("clock").transform[0].xScale,opacity=pane("clock").opacity;
                 stage.panel = "clock";

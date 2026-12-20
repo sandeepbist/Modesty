@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Quickshell.Networking
 import Quickshell.Services.Mpris
 import Quickshell.Services.Pipewire
@@ -10,6 +11,45 @@ Singleton {
     id: root
     property var pending: ({})
     property int sequence: 0
+    // Serialize navigation so later steps see the compositor's verified workspace.
+    Process {
+        id: navigation
+        property var queue: []
+        property string current: ""
+        property var result: null
+        command: ["python3", Qt.resolvedUrl("../scripts/luma-assistant.py").toString().replace("file://",""), "navigate"]
+        stdinEnabled: true
+        onStarted: {
+            if (!current || Session.isLocked() || !Preferences.lumaDesktop) { running=false; return; }
+            write(JSON.stringify(root.pending[current].action)+"\n");
+        }
+        stdout: SplitParser { onRead: line => {
+            try { navigation.result=JSON.parse(line); } catch(e) { navigation.result=null; }
+        }}
+        onExited: code => {
+            const entry=root.pending[current];
+            if (entry) entry.launchResult=code===0 && result?.ok ? result : root.refused(result?.text||"Could not verify the desktop change.");
+            current="";result=null;
+            if(entry?.batch&&!entry.launchResult.ok)root.cancelNavigation(entry.batch);
+            Qt.callLater(root.nextNavigation);
+        }
+    }
+    function nextNavigation():void {
+        if(navigation.running||navigation.current||!navigation.queue.length)return;
+        if(Preferences.preview||Session.isLocked()||!Preferences.lumaDesktop){cancelNavigation();return;}
+        navigation.current=navigation.queue.shift();
+        navigation.running=true;
+    }
+    function cancelNavigation(batch:var):void {
+        navigation.queue=navigation.queue.filter(id=>{
+            if(batch&&root.pending[id]?.batch!==batch)return true;
+            if(root.pending[id])root.pending[id].launchResult=refused("Cancelled");
+            return false;
+        });
+        if(navigation.current&&(!batch||root.pending[navigation.current]?.batch===batch))navigation.running=false;
+    }
+    Connections {target:Session;function onLockedChanged(){if(Session.isLocked())root.cancelNavigation();}}
+    Connections {target:Preferences;function onLumaDesktopChanged(){if(!Preferences.lumaDesktop)root.cancelNavigation();}}
     PwObjectTracker { objects: Audio.outputs.concat(Audio.inputs) }
     readonly property var preferenceKeys: ["remindersEnabled","deviceIndicator","contextDevices","contextBattery","compactMissingLyrics","launcherCalculator","launcherDescriptions","matugenAutomatic","themeGtk","themeFolders","themeQt","themeFoot","themeSpotify","footerTray","footerVisible","footerSettings","recordCursor","crispText","liveMedia","mediaAutoHide","focusQuiet","footerPerformance","mediaVisualizer","mediaLyrics","fuzzyApps","rememberApps","terminalGreeting","terminalArtFavoritesOnly","terminalArtMinimal","companionEnabled","companionZen","companionTerminal","agentFeedback","contextWorkspace","contextVolume","contextBrightness","welcomeAtLogin","contextEvents","wallpaperColors","use24Hour","showSeconds","showAlbum","showStatus","shadows","focusMinutes","breakMinutes","recordCountdown","matugenContrast","matugenSource","wallpaperDuration","windowGap","trayIconSize","traySpacing","controlGap","controlRadius","controlIconSize","sliderThickness","terminalArtSize","launcherVisibleRows","companionSize","companionInset","contextDuration","tooltipDelay","hoverLift","motionSpeed","notificationDuration","uiScale","topMargin","barHeight","collapsedWidth","clusterGap","expandedRadius","innerPadding","mediaWidth","controlsWidth","launcherWidth","calendarWidth","motion","wallpaperTransition","fontFamily","clockFontFamily","companionSide","terminal","terminalArtMode","terminalArtFormat","terminalArtCollection","matugenScheme","recordFps"]
     function refused(error:string):var { return {ok:false,status:"refused",error}; }
@@ -27,10 +67,15 @@ Singleton {
         const entry=pending[id];if(!entry)return refused("Unknown action receipt");
         if(entry.service==="notes")return Notes.receipt(entry.source);
         if(entry.service==="reminders")return Reminders.receipt(entry.source);
+        if(entry.launchResult)return entry.launchResult;
+        if(entry.service==="navigation")return {ok:true,status:"requested"};
         const observed=observe(entry.action);
         if(observed.error)return {ok:false,status:"failed",error:observed.error};
         if(observed.verified)return {ok:true,status:"verified",id:entry.id};
         return {ok:true,status:"requested",id:entry.id};
+    }
+    function trackKey(player:var):string {
+        return JSON.stringify([player.metadata?.["mpris:trackid"],player.trackTitle,player.trackArtist,player.trackAlbum]);
     }
     function observe(action:var):var {
         const a=action.args,name=action.name;
@@ -64,6 +109,10 @@ Singleton {
             verified=name==="bluetooth_forget"?!device?.paired:name==="bluetooth_pair"?device?.paired===true:name==="bluetooth_connect"?device?.connected===true:!device?.connected;
             break;
         }
+        case "media_previous":case "media_next":
+            if(!player)error="Player disconnected";
+            else verified=trackKey(player)!==action.previousTrack;
+            break;
         case "media_play":verified=player?.isPlaying===true;break;
         case "media_pause":verified=!!player&&!player.isPlaying;break;
         case "media_stop":verified=!!player&&player.playbackState===MprisPlaybackState.Stopped;break;
@@ -76,7 +125,7 @@ Singleton {
         case "notification_dismiss":verified=!Notifications.list.some(n=>String(n.serial)===a.id&&!n.closing);break;
         case "notification_clear":verified=!Notifications.list.some(n=>!n.closing);break;
         case "preference":verified=Preferences[a.key]===a.value&&!Preferences.saveError;error=Preferences.saveError;break;
-        case "open_panel":verified=IslandState.menu===a.panel;break;
+        case "open_panel":verified=a.panel==="settings"?IslandState.settingsOpen:IslandState.menu===a.panel;break;
         case "note_open":verified=IslandState.menu==="notes"&&Notes.activeId===a.id;break;
         case "lock":verified=Session.isLocked();break;
         case "display":error=Display.error;break;
@@ -84,7 +133,7 @@ Singleton {
         }
         return {verified,error};
     }
-    function execute(action:var,operationId:string):var {
+    function execute(action:var,operationId:string,batch:var):var {
         if(Preferences.preview||Session.isLocked()||!Preferences.lumaDesktop||!action||!action.args||typeof action.args!=="object")return refused("Native controls unavailable");
         const a=Object.assign({},action.args),name=action.name;
         action=Object.assign({},action,{args:a});
@@ -92,6 +141,14 @@ Singleton {
         if(name.startsWith("media_")&&player)a.id=player.dbusName;
         let node=null,result={ok:true,status:"requested"};
         switch(name){
+        case "workspace_switch": case "window_minimize": case "window_focus": case "window_restore": case "window_move":{
+            if(a.id&&!Apps.apps.some(app=>app.id===a.id))return refused("Application unavailable");
+            const change=ticket(action,"navigation",result);
+            pending[change.ticket].batch=batch;
+            navigation.queue.push(change.ticket);
+            nextNavigation();
+            return change;
+        }
         case "note_create":case "note_update":case "note_append":case "note_pin":case "note_archive":case "note_trash":case "note_restore":case "note_delete":case "note_export":{
             const kind={note_create:"create",note_update:"update",note_append:"append",note_pin:"pin",note_archive:"status",note_trash:"status",note_restore:"status",note_delete:"delete",note_export:"export"}[name];
             const command=Object.assign({},a,{kind});
@@ -143,7 +200,7 @@ Singleton {
         }
         case "media_play":if(!player||!Media.play(player))return refused("Playback unavailable");break;
         case "media_pause":if(!player||!Media.pause(player))return refused("Pause unavailable");break;
-        case "media_next":case "media_previous":if(!player||(name==="media_next"?!player.canGoNext:!player.canGoPrevious))return refused("Track control unavailable");if(name==="media_next")player.next();else player.previous();break;
+        case "media_next":case "media_previous":if(!player||(name==="media_next"?!player.canGoNext:!player.canGoPrevious))return refused("Track control unavailable");action.previousTrack=trackKey(player);if(name==="media_next")player.next();else player.previous();break;
         case "media_stop":if(!player?.canControl)return refused("Media stop unavailable");player.stop();break;
         case "media_seek":if(!player?.canSeek||!Number.isFinite(a.seconds)||a.seconds<0||!player.length||a.seconds>player.length)return refused("Seek outside this track");player.position=a.seconds;Media.sync();break;
         case "media_repeat":if(!player?.canControl||!player.loopSupported||!["none","track","playlist"].includes(a.mode))return refused("Repeat unavailable");player.loopState=({none:MprisLoopState.None,track:MprisLoopState.Track,playlist:MprisLoopState.Playlist})[a.mode];break;
@@ -170,7 +227,16 @@ Singleton {
         case "system":if(!["logout","reboot","poweroff"].includes(a.operation))return refused("Unsupported system operation");SystemInfo.action(a.operation,"");break;
         case "update":if(!["check","download","apply","rollback","reload"].includes(a.operation)||Updates.busy)return refused("Update unavailable or busy");Updates.run(a.operation);break;
         case "open_app":{
-            const app=Apps.apps.find(app=>app.id===a.id);if(!app||Apps.launching)return refused("Application unavailable or launching");CanvasState.close();Apps.launch(app);break;
+            const app=Apps.apps.find(app=>app.id===a.id);
+            if(!app||Apps.launching)return refused("Application unavailable or launching");
+            CanvasState.close();
+            const request=ticket(action,"launch",result);
+            const entry=pending[request.ticket];
+            // Acknowledge the launch request, independently of when the window maps.
+            Apps.launch(app,error=>{
+                entry.launchResult=error?{ok:false,status:"failed",error}:{ok:true,status:"verified",id:a.id};
+            });
+            return request;
         }
         case "close_app":{
             const app=Apps.apps.find(app=>app.id===a.id);if(!app||!Apps.close(app))return refused("Application could not close");break;

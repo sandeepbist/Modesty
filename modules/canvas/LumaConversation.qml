@@ -61,7 +61,7 @@ Item {
             return Math.max(0,Math.min(bottom,metricsSection.y));
         return followKey&&latest&&latest.model.key===followKey ? Math.max(0,Math.min(bottom,latest.y-4)) : bottom;
     }
-    function stopFollowing(): void {following=false;followScroll.stop();followPosition=transcript.contentY;}
+    function stopFollowing(): void {following=false;followPosition=transcript.contentY;}
     function followTarget(): void {
         if(!following||!visible||transcript.dragging||transcript.flicking)return;
         if(Tokens.reducedMotion)transcript.contentY=scrollTarget;
@@ -89,6 +89,7 @@ Item {
             const key=m.id||String(i)+m.role+m.text.slice(0,80);
             return {key,role:m.role,text:m.text,presentation:JSON.stringify(m.presentation||{}),citations:JSON.stringify(m.citations||[]),execution:JSON.stringify(m.execution||[]),fresh:initialized&&visible&&!Tokens.reducedMotion&&!keys.has(key)};
         });
+        if(Luma.localReply)next.push({key:"local-"+Luma.proposalBatch,role:"assistant",text:Luma.localReply,presentation:"{}",citations:"[]",execution:"[]",fresh:false});
         const last=next[next.length-1];
         const isNew=last&&(!turns.count||turns.get(turns.count-1).key!==last.key);
         if(isNew&&last.role==="user"){if(!following)followPosition=transcript.contentY;following=true;followKey="";manualScroll.stop();}
@@ -108,13 +109,14 @@ Item {
         retire.restart();
     }
     Component.onCompleted:{sync();syncProposals();syncExtras();syncAttachments();syncConversations();}
-    onVisibleChanged:if(!visible){manualScroll.stop();followScroll.stop();pickerOpen=false;}else Qt.callLater(followTarget)
+    onVisibleChanged:if(!visible){manualScroll.stop();followPosition=transcript.contentY;pickerOpen=false;}else Qt.callLater(followTarget)
     onWorkingChanged:if(working){pendingStatus=Luma.status||"Understanding";}
     Connections {
         target:Luma
         function onConversationIdChanged(){root.pickerOpen=false;root.initialized=false;root.historyOpen=false;root.deleteArmed="";}
         function onConversationsChanged(){root.syncConversations();}
         function onMessagesChanged(){root.sync()}
+        function onLocalReplyChanged(){root.sync()}
         function onProposalsChanged(){root.syncProposals()}
         function onCitationsChanged(){root.syncExtras()}
         function onFileResultsChanged(){root.syncExtras()}
@@ -219,7 +221,7 @@ Item {
                             SurfaceLighting {anchors.fill:parent;radius:parent.radius;focused:proposal.model.status==="pending"}
                             Behavior on borderEmphasis {NumberAnimation {duration:Tokens.animMedium;easing.type:Easing.OutCubic}}
                             Behavior on controls {NumberAnimation {duration:Tokens.animMedium;easing.type:Easing.OutQuint}}
-                            PanelText {id:proposalLabel;x:16;y:14;width:parent.width-32;text:proposal.model.label;font.pixelSize:13;font.weight:Font.Medium;wrapMode:Text.WordWrap}
+                            PanelText {id:proposalLabel;x:16;y:14;width:parent.width-32;text:proposal.model.label;textFormat:Text.PlainText;font.pixelSize:13;font.weight:Font.Medium;wrapMode:Text.WordWrap}
                             Flickable {x:16;y:proposalLabel.implicitHeight+23;width:parent.width-32;height:proposal.detailsHeight;visible:proposal.detailsOpen;clip:true;contentWidth:width;contentHeight:stepDetailsText.implicitHeight+16;boundsBehavior:Flickable.StopAtBounds
                                 PanelText {id:stepDetailsText;width:parent.width-10;text:proposal.model.detail;font.pixelSize:11;font.family:"monospace";color:Theme.subtext;wrapMode:Text.WrapAnywhere}
                                 ScrollBar.vertical:ScrollBar {policy:ScrollBar.AsNeeded}
@@ -238,7 +240,7 @@ Item {
                             }
                             Item {x:16;y:parent.height-40;width:parent.width-32;height:30;clip:true
                                 Row {spacing:6;opacity:proposal.controls;visible:opacity>.001;enabled:proposal.model.status==="pending"&&Luma.proposals[proposal.model.position]?.label===proposal.model.label;transform:Translate {y:-8*(1-proposal.controls)}
-                                    ReviewButton {text:proposal.model.name==="system_step"?"Continue":"Apply";enabled:!Luma.busy;accented:true;onClicked:Luma.apply(proposal.model.position)}
+                                    ReviewButton {text:proposal.model.name==="snaps"?"Enable mic":proposal.model.name==="freefall"?"Share window":proposal.model.name==="system_step"?"Continue":"Apply";enabled:!Luma.busy;accented:true;onClicked:Luma.apply(proposal.model.position)}
                                     ReviewButton {text:proposal.detailsOpen?"Hide details":"Details";visible:!!proposal.model.detail;onClicked:proposal.detailsOpen=!proposal.detailsOpen}
                                     ReviewButton {text:"Dismiss";onClicked:Luma.dismiss(proposal.model.position)}
                                 }

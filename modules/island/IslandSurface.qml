@@ -21,7 +21,7 @@ Item {
     readonly property real naturalRightX: naturalCenterX+center.naturalWidth+(right.visible?gap:0)
     readonly property real maximumDockWidth: Math.max(0,width-32/Preferences.uiScale)
     readonly property real dockWidth: Math.max(0,Math.min(maximumDockWidth,dockWidthMotion.value))
-    readonly property real dockHeight: Tokens.panelExtent(dockHeightMotion.value, Math.min(Preferences.barHeight, maximumHeight), maximumHeight, false)
+    readonly property real dockHeight: Tokens.panelExtent(Math.max(clockViewport.luma.height,dockHeightMotion.value), Math.min(Preferences.barHeight, maximumHeight), maximumHeight, false)
     readonly property real dockX: Math.max(16/Preferences.uiScale,Math.min(width-16/Preferences.uiScale-dockWidth,dockRestLeft-(dockWidth-dockRestWidth)/2))
     readonly property var dockPanels:[left,center,right].filter(s=>s.expanded&&!(s===center&&s.panel==="context"&&["workspace","welcome"].includes(Context.kind)))
     readonly property bool dockBody:dockPanels.length>0||center.inlineContext
@@ -110,7 +110,7 @@ Item {
         x:root.width/2-clockViewport.clockTextWidth/2-6
         y:center.hoverLift
         width:Math.max(0,Math.min(clockViewport.clockTextWidth+12,Audio.indicatorKind?clockViewport.clockTextWidth+clockViewport.privacyGap-2:Infinity))
-        height:Preferences.barHeight
+        height:Math.min(center.height,clockViewport.luma.height)
     }
     readonly property Item clockOrigin: Item {parent:root;x:root.clockHitRegion.x;y:root.clockHitRegion.y;width:root.clockHitRegion.width;height:root.clockHitRegion.height}
     readonly property bool clockAvailable: dockProgress>0 || center.nearRest
@@ -132,7 +132,7 @@ Item {
     readonly property Item popupInputRegion: center.popupInputRegion
     readonly property real levelProgress: clockViewport.levelAmount
     readonly property var levelStatus: ({kind:clockViewport.levelEvent.kind,value:clockViewport.levelEvent.value,progress:clockViewport.levelAmount})
-    readonly property bool agentPulse: AgentWork.pulse && left.mode !== "agent" && center.panel === "idle" && clockViewport.welcomeAmount === 0
+    readonly property bool agentPulse: !clockViewport.luma.requested && AgentWork.pulse && left.mode !== "agent" && center.panel === "idle" && clockViewport.welcomeAmount === 0
     // One progress value drives label travel, aperture width and privacy spacing.
     property real agentReveal: agentMotion.progress
     FrameSpring {id:agentMotion;owner:root;targetValue:root.agentPulse?1:0;frequency:4.7;dampingRatio:.84;minimumValue:0;maximumValue:1;positionTolerance:.001}
@@ -316,7 +316,7 @@ Item {
         sharedHoverLift:root.sharedLift
         sharedPressure:headerPress.value
         compactFloor:Preferences.collapsedWidth
-        shortcut:root.agentPulse?"":"clock"
+        shortcut:root.agentPulse||clockViewport.luma.requested?"":"clock"
         proxyPressed:root.nativeClockPressed
         maximumWidth: root.bounded(Infinity)
         maximumHeight: root.maximumHeight
@@ -325,20 +325,38 @@ Item {
         readonly property real agentRestingWidth: Math.max(AgentWork.width,clockViewport.agentLabelWidth+clockViewport.privacyPadding*2)
         readonly property real baseRestingWidth: clockRestingWidth+(agentRestingWidth-clockRestingWidth)*root.agentReveal
         readonly property real restingLabelWidth: clockViewport.clockTextWidth+(clockViewport.agentLabelWidth-clockViewport.clockTextWidth)*root.agentReveal
-        continuousWidth:panel==="idle"&&root.agentApertureActive
+        continuousWidth:panel==="idle"&&(root.agentApertureActive||clockViewport.luma.amount>0)
+        continuousHeight:panel==="idle"&&clockViewport.luma.expandedSession
         onPanelChanged:if(panel!=="idle")root.agentApertureActive=false
-        // Follow the animated width so only the right edge grows for privacy.
-        readonly property real privacyExtension: panel === "idle" ? Math.max(Math.min(0,clockViewport.privacyTail),Math.min(Math.max(0,clockViewport.privacyTail),naturalWidth-baseRestingWidth)) : 0
+        // Keep the indicator's space while capture pauses between turns. Fade the
+        // offset with the aperture so neighbouring pills never jump sideways.
+        FrameSpring {
+            id: privacyMotion; owner: center
+            targetValue: center.privacySpace || (Preferences.privacyRadar && Voice.handsFree && center.panel==="idle") ? 1 : 0
+            frequency: 2.6; dampingRatio:.9; positionTolerance:.001
+            minimumValue:0; maximumValue:1
+        }
+        readonly property real privacyExtension: clockViewport.privacyTail*privacyMotion.progress
         x: root.projectedX(root.naturalCenterX)
         presentation:root.project(center,root.width/2-root.dockClockWidth/2-root.dockX,root.dockClockWidth)
         stage: "clock"
-        restingWidth:baseRestingWidth+(privacySpace?clockViewport.privacyTail:0)
+        restingWidth:baseRestingWidth+(continuousWidth?privacyExtension:privacySpace?clockViewport.privacyTail:0)
         panel: IslandState.owner === "clock" ? root.panel : "idle"
         inlineContext:clockViewport.levelRequested||clockViewport.levelAmount>0
         targetWidth: root.bounded(clockViewport.welcomeRequested||clockViewport.welcomeAmount>0?clockViewport.welcomeWidth:panel==="idle"?restingWidth:root.agentWidthHeld?AgentWork.width:(IslandState.sizes[panel]?.[0] ?? Preferences.collapsedWidth))
-        targetHeight: Math.min(root.maximumHeight,IslandState.sizes[panel]?.[1] ?? Preferences.barHeight)
+        targetHeight: Math.min(root.maximumHeight,continuousHeight ? clockViewport.luma.height : (IslandState.sizes[panel]?.[1] ?? Preferences.barHeight))
         // One persistent clock survives both directions of the weekly expansion.
-        onActivated: localX => {if (clockViewport.privacyContains(localX)) IslandState.toggle("privacy"); else if (root.agentPulse) AgentWork.focusT3(); else if (Context.active && Context.kind === "luma") CanvasState.show(); else IslandState.toggle("clock");}
+        onActivated: localX => {
+            if(clockViewport.privacyContains(localX))IslandState.toggle("privacy");
+            else if(Luma.sharingWindow)Luma.cancel();
+            else if(Voice.handsFree)Voice.cancel();
+            else if(Voice.snapsActive)Voice.stopSnaps();
+            else if(clockViewport.luma.requested&&!Voice.active)CanvasState.conversation();
+            else if(Voice.active)Voice.release();
+            else if(root.agentPulse)AgentWork.focusT3();
+            else if(Context.active && Context.kind==="luma")CanvasState.show();
+            else IslandState.toggle("clock");
+        }
     }
     ClockViewport {
         id: clockViewport
@@ -436,12 +454,12 @@ Item {
             x:clockRole?root.clockHitRegion.x:modelData.stage.presentation.restSceneX+(statusRole?modelData.stage.statusOffset:0)
             y:modelData.stage.hoverLift
             width:clockRole?root.clockHitRegion.width:statusRole?Math.max(0,Math.min(status.width,modelData.stage.presentation.restWidth-modelData.stage.statusOffset)):modelData.stage.presentation.restWidth
-            height:Preferences.barHeight
+            height:clockRole?root.clockHitRegion.height:Preferences.barHeight
             visible:root.dockProgress>0&&modelData.stage.visible&&modelData.stage.opacity>.05&&(!statusRole||!root.compactDisclosure)
             enabled:visible
             activeFocusOnTab:true
             Accessible.role:Accessible.Button
-            Accessible.name:clockRole?"Clock":statusRole?"Control center":"Media"
+            Accessible.name:clockRole?(clockViewport.luma.requested?clockViewport.luma.caption:"Clock"):statusRole?"Control center":"Media"
             Accessible.onPressAction:modelData.stage.activated(width/2)
             Keys.onReturnPressed:modelData.stage.activated(width/2)
             Keys.onSpacePressed:modelData.stage.activated(width/2)

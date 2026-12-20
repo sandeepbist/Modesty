@@ -92,6 +92,8 @@ FloatingWindow {
         function focusTarget(item) {
             if(!item)return;
             item.forceActiveFocus(Qt.OtherFocusReason);
+            keepVisible(item);
+            // Recheck after asynchronous editors finish laying out.
             focusScroll.target=item;focusScroll.restart();
             pendingTarget=null;
         }

@@ -17,7 +17,7 @@ ColumnLayout {
     readonly property string backend:Qt.resolvedUrl("../../scripts/command-canvas.py").toString().replace("file://","")
     Component.onCompleted:Luma.refreshUsage()
     RowLayout {Layout.fillWidth:true;spacing:8
-        PanelText {Layout.fillWidth:true;text:"Recent API calls · "+(Luma.usage.gemini||0)+" answers · "+(Luma.usage.jev||0)+" Jev decisions";font.pixelSize:Tokens.textSize(12);color:Theme.subtext;wrapMode:Text.WordWrap}
+        PanelText {Layout.fillWidth:true;text:"Recent requests · "+(Luma.usage.codex||0)+" Codex plans · "+(Luma.usage.gemini||0)+" Gemini calls (excludes Live) · "+(Luma.usage.jev||0)+" Jev decisions";font.pixelSize:Tokens.textSize(12);color:Theme.subtext;wrapMode:Text.WordWrap}
         ActionButton {text:"Refresh";implicitHeight:28;onClicked:Luma.refreshUsage()}
     }
     PanelText {Layout.fillWidth:true;visible:!!Luma.usage.failures;text:(Luma.usage.previews||0)+" automatic answer calls · "+Luma.usage.failures+" failed calls. Local commands use no API quota.";font.pixelSize:Tokens.textSize(12);color:Theme.subtext;wrapMode:Text.WordWrap}

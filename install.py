@@ -24,7 +24,7 @@ CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
 
 CORE = "hyprland quickshell hyprpm networkmanager network-manager-applet bluez bluez-utils pipewire pipewire-pulse wireplumber brightnessctl foot fish starship matugen hyprsunset flameshot fuzzel cliphist wl-clipboard slurp grim wayland wayland-protocols wf-recorder gpu-screen-recorder ffmpeg playerctl cava polkit-gnome python-dbus python-gobject python-pillow qt6ct qt6-wayland qt6-imageformats qt6-multimedia xdg-desktop-portal-hyprland gnome-keyring trash-cli jq thunar xdg-utils poppler adw-gtk-theme ttf-material-symbols-variable ttf-jetbrains-mono-nerd noto-fonts-emoji git base-devel cmake ninja meson btop discord obsidian libqalculate lm_sensors ripgrep fastfetch chafa hyprpicker libnotify wtype bubblewrap".split()
 EXTRAS = "spotify spicetify-cli zen-browser-bin pwvucontrol ttf-rubik-vf ttf-phosphor-icons tesseract tesseract-data-eng".split()
-CORE += ["firefox", "pavucontrol", "adwaita-cursors", "adwaita-icon-theme", "upower", "xdg-desktop-portal-gtk"]
+CORE += ["at-spi2-core", "python-websockets", "firefox", "pavucontrol", "adwaita-cursors", "adwaita-icon-theme", "upower", "xdg-desktop-portal-gtk"]
 STATE_DEFAULTS = (
     "appearance.json", "bindings.json", "control-layout.json", "preferences.json",
     "sequences.txt", "theme.json", "wallpaper.json", "wallpaper-data.json", "wallpaper-palette.json",
@@ -61,7 +61,7 @@ def install_voice():
     print('Models: $XDG_CACHE_HOME/modesty/voice-moonshine (default ~/.cache).')
     if missing_uv:
         print('Missing uv: installing it requires sudo pacman -Syu --needed uv, a full Arch upgrade.')
-    if not ask("Install local English hold-to-talk for Luma (Moonshine Small CPU runtime)?", False):
+    if not ask("Install local English voice input for Luma (Moonshine Small CPU runtime)?", False):
         print('Local voice skipped.')
         return False
     if missing_uv:
@@ -386,7 +386,7 @@ def main():
             parser.error("--install-voice requires interactive setup")
         try:
             if install_voice():
-                print("Local English voice installed. Hold Ctrl + backtick in Luma to speak.")
+                print("Local English voice installed. Press Ctrl + backtick to start or stop listening.")
             else:
                 raise SystemExit(130)
         except (RuntimeError, subprocess.CalledProcessError, OSError) as error:

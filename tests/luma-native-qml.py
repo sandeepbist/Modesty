@@ -31,6 +31,7 @@ Singleton {property string mode:"dark";readonly property bool light:mode==="ligh
 ''')
     (theme / 'qmldir').write_text('singleton Theme 1.0 Theme.qml\n')
     stubs = {
+        'Voice': 'property bool handsFree:true;property bool windowAccess:false;property var mailContext:({});property var shortcut:null',
         'Session': 'property bool locked:false;function isLocked():bool{return locked;}function lock(value):void{locked=true;}function requestSleep(mode):void{locked=true;}',
         'Audio': '''property QtObject sink:QtObject {property int id:1;property string description:"Fixture speaker";property string name:"speaker";property QtObject audio:QtObject {property bool muted:true;property real volume:.5}}
 property QtObject source:QtObject {property int id:3;property string description:"Fixture microphone";property string name:"microphone";property QtObject audio:QtObject {property bool muted:false;property real volume:.5}}
@@ -47,7 +48,9 @@ function setVolume(value):void{sink.audio.volume=value;}function setNodeVolume(n
         'FocusTimer': 'property bool loaded:true;property string phase:"idle";property int duration:0;property int remaining:0;function start(minutes,rest):void{duration=minutes*60;remaining=duration;phase="running";}function pause():void{phase=phase==="paused"?"running":"paused";}function cancel():void{phase="idle";}',
         'KeepAwake': 'property bool active:false;property real until:0;property string error:"";function setActive(value):void{active=value;until=0;}function setFor(seconds):bool{active=true;until=Date.now()+seconds*1000;return true;}',
         'Updates': 'property bool busy:false;property var state:({phase:"idle"});function run(action):void{state={phase:action==="check"?"ready":action==="download"?"staged":"idle"};}',
-        'Apps': 'property var apps:[];property bool launching:false;property string error:"";signal closed(string appId,bool succeeded,string status)',
+        'Apps': '''property var apps:[{id:"editor",name:"Editor"}];property bool launching:false;property string error:""
+signal closed(string appId,bool succeeded,string status)
+function launch(app,complete){Qt.callLater(()=>complete(error));}''',
         'IslandDrop': 'function perform(paths,operation,args):bool{return false;}',
         'IslandState': 'property string menu:"";readonly property bool menuOpen:!!menu;property bool settingsOpen:false;function openMenu(name):void{menu=name;}function closeMenu():void{menu="";}',
         'CanvasState': 'property bool opened:false;function close():void{opened=false;}',
@@ -73,6 +76,34 @@ ShellRoot {
     IpcHandler {
         target:"audit"
         function state():string{return JSON.stringify({notes:Audit.Notes.loaded,reminders:Audit.Reminders.loaded,luma:Audit.Luma.loaded});}
+        function shortcut(text:string,answer:string,cancel:bool):bool{
+            Audit.Voice.shortcut={text,answer:JSON.parse(answer)};
+            const sent=Audit.Luma.send(text,"auto",null,"local");
+            if(cancel)Audit.Luma.cancelShortcut();
+            return sent;
+        }
+        function enablePlanner(enabled:bool):void{
+            Audit.Preferences.lumaAccess=enabled?"full":"review";
+            Audit.Preferences.lumaVoiceAI=enabled;
+            Audit.Preferences.lumaCodexPlanner=enabled;
+        }
+        function mediaTest(name:string):string{
+            const player={dbusName:"fixture",trackTitle:"A",trackArtist:"Fixture",canGoNext:true,canGoPrevious:true,
+                next:()=>{},previous:()=>{}};
+            Audit.Media.active=player;Audit.Media.players=[player];
+            const change=Audit.DesktopActions.execute({name,args:{}});
+            player.trackTitle="B";
+            const receipt=Audit.DesktopActions.receipt(change.ticket);
+            Audit.Media.players=[];Audit.Media.active=null;
+            return JSON.stringify([change.status,receipt.status]);
+        }
+        function localState():string{return JSON.stringify({volume:Audit.Audio.volume,messages:Audit.Luma.messages,tasks:Audit.Luma.recentTasks});}
+        function stopShortcut():void{Audit.Luma.cancelShortcut();}
+        function streamVoice():void{
+            Audit.Luma.receive({event:"text",text:"Private streamed words"});
+            Audit.Luma.receive({event:"execution",token:"private",execution:[{tool:{name:"clock"},result:{ok:true}}]});
+        }
+        function localReply():string{return Audit.Luma.localReply;}
         function edit(id:string,body:string):bool{if(!Audit.Notes.select(id))return false;Audit.Notes.edit({title:Audit.Notes.draft.title,body},body.length,0);return true;}
         function lock(value:bool):void{Audit.Session.locked=value;}
         function disappear():void{Audit.Audio.outputs=[Audit.Audio.sink];}
@@ -83,7 +114,23 @@ ShellRoot {
     }
 }
 ''')
-    environment = dict(os.environ, QT_QPA_PLATFORM='offscreen', QSG_RHI_BACKEND='software',
+    compositor = workspace / 'hyprctl'
+    compositor.write_text('''#!/usr/bin/env python3
+import json, sys
+from pathlib import Path
+marker = Path(__file__).with_name('current-workspace')
+if sys.argv[1:] == ['eval', 'hl.dispatch(hl.dsp.focus({workspace="2"}))']:
+    marker.write_text("2")
+    print("ok")
+elif sys.argv[1:] == ['-j', 'monitors']:
+    current = int(marker.read_text()) if marker.exists() else 1
+    print(json.dumps([{"focused":True,"activeWorkspace":{"id":current}}]))
+else:
+    sys.exit(1)
+''')
+    compositor.chmod(0o700)
+    environment = dict(os.environ, PATH=str(workspace)+os.pathsep+os.environ['PATH'],
+                       QT_QPA_PLATFORM='offscreen', QSG_RHI_BACKEND='software',
                        MODESTY_PREVIEW='0', QS_NO_RELOAD_POPUP='1', XDG_STATE_HOME=str(workspace / 'state'),
                        XDG_CONFIG_HOME=str(workspace / 'config'), XDG_CACHE_HOME=str(workspace / 'cache'))
     with (workspace / 'log').open('w+') as log:
@@ -120,6 +167,54 @@ ShellRoot {
 
         try:
             wait(lambda: all(call('audit', 'state').values()), 'Native services load')
+            for verb in ("media_next","media_previous"):
+                assert call("audit","mediaTest",verb)==["requested","verified"]
+            local = call('audit', 'localState')
+            shortcut = json.dumps(assistant.direct("Volume to 60%", []))
+            assert call('audit', 'shortcut', 'Volume to 60%', shortcut, 'true')
+            assert call('audit', 'localState') == local and not call('audit','proposal')['actions']
+            assert call('audit', 'shortcut', 'Volume to 60%', shortcut, 'false')
+            wait(lambda: call('audit','localState')['volume'] == .6, 'Warm shortcut applied')
+            wait(lambda: call('audit','proposal')['actions'][0]['status']=='verified', 'Local receipt')
+            window = assistant.proposal(dict(op='freefall', label='Private title · Click Save', task='Click Save'))
+            assert call('audit', 'shortcut', 'Click Save', json.dumps(window), 'false')
+            assert call('audit','proposal')['actions'][0]['status']=='pending'
+            assert call('audit','localState') == dict(local, volume=.6)
+            call('audit','streamVoice',raw=True)
+            wait(lambda:call('audit','localReply',raw=True)=='Private streamed words','Temporary voice reply')
+            assert call('audit','localState') == dict(local, volume=.6)
+            call('audit','stopShortcut',raw=True)
+            failed = assistant.direct("Focus Editor then switch to workspace 2", [dict(id="editor",name="Editor")])
+            assert call('audit','shortcut','Focus Editor then switch to workspace 2',json.dumps(failed),'false')
+            wait(lambda: all(a['status']=='refused' for a in call('audit','proposal')['actions']), 'Failed navigation cancelled dependent step', 4)
+            assert not (workspace / 'current-workspace').exists()
+            call('audit','stopShortcut',raw=True)
+            rejected = call('luma','execute',json.dumps(dict(name='workspace_switch',args={'workspace':2},
+                            operationId='stale',voiceBatch='old-voice-turn')))
+            assert not rejected['ok'] and 'cancelled' in rejected['error']
+            navigation = json.dumps(assistant.direct("Switch to workspace 2", []))
+            assert call('audit','shortcut','Switch to workspace 2',navigation,'true')
+            time.sleep(.18)
+            assert not (workspace / 'current-workspace').exists()
+            assert call('audit','shortcut','Switch to workspace 2',navigation,'false')
+            wait(lambda: call('audit','proposal')['actions'][0]['status']=='verified','Workspace acknowledgment',3)
+            assert (workspace / 'current-workspace').read_text() == '2'
+            call('audit','stopShortcut',raw=True)
+            (workspace / 'current-workspace').unlink()
+            call('audit','enablePlanner','true',raw=True)
+            learned=dict(event='answer',text='',router='learned',intent='desktop',actions=[
+                dict(name='workspace_switch',args=dict(workspace=2),label='Workspace 2',
+                     standalone=True,review=False,status='pending')])
+            assert call('audit','shortcut','My regular space',json.dumps(learned),'false')
+            wait(lambda: call('audit','proposal')['actions'][0]['status']=='verified','Learned action receipt',3)
+            assert (workspace / 'current-workspace').read_text() == '2'
+            call('audit','stopShortcut',raw=True)
+            call('audit','enablePlanner','false',raw=True)
+            launch = json.dumps(assistant.direct("Open Editor", [dict(id="editor",name="Editor")]))
+            assert call('audit','shortcut','Open Editor',launch,'false')
+            wait(lambda:call('audit','proposal')['actions'][0]['status']=='verified','Launcher acknowledgment',2)
+            call('audit','stopShortcut',raw=True)
+            print('PASS queued stop, warm shortcut, private window proposal and history isolation')
             with patch.object(assistant.system_tools, 'ROOT', workspace), patch.object(assistant.system_tools, 'service_ipc', side_effect=lambda target, method, *args: call(target, method, *args)):
                 created = native('note_create', dict(title='Agenda', body='पहला 📝\nFirst body'))
                 assert created['ok'] and created['status'] == 'persisted' and created['revision'] == 1, created

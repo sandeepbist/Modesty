@@ -56,7 +56,7 @@ create_bind({__modesty_id="kbLauncher", __modesty_label="Applications", keys=var
 )
 create_bind({__modesty_id="kbCommandCanvas", __modesty_label="Quick Search", keys=vars.kbCommandCanvas},
     hl.dsp.global("modesty:canvas"))
-create_bind({__modesty_id="kbLumaVoice", __modesty_label="Luma hold-to-talk", keys=vars.kbLumaVoice or "CTRL + grave"},
+create_bind({__modesty_id="kbLumaVoice", __modesty_label="Toggle Luma listening", keys=vars.kbLumaVoice or "CTRL + grave"},
     hl.dsp.global("modesty:voice"))
 
 -- Misc

@@ -9,7 +9,8 @@ Item {
     property real dockProgress:0
     property real agentReveal: 0
     property bool agentPulse: false
-    readonly property real clockTextWidth: privacyClockMeasure.advanceWidth
+    readonly property alias luma: pulse
+    readonly property real clockTextWidth: privacyClockMeasure.advanceWidth+(pulse.labelWidth-privacyClockMeasure.advanceWidth)*pulse.amount
     readonly property real presentedLabelWidth:stage.restingLabelWidth+(clockTextWidth-stage.restingLabelWidth)*dockProgress
     readonly property real agentLabelWidth: agentLabel.implicitWidth
     readonly property real clockOpacity: clockLabel.opacity
@@ -17,9 +18,14 @@ Item {
     TextMetrics {id:clockInkMeasure;font:clockLabel.font;text:clockLabel.text}
         parent:stage.parent
         x:0;y:stage.y+stage.hoverLift
-        width:parent.width;height:Math.min(stage.height,(Preferences.barHeight+clockLabel.weekOffset)*(1-dockProgress)+stage.height*dockProgress)
+        width:parent.width;height:Math.min(stage.height,(pulse.height+clockLabel.weekOffset)*(1-dockProgress)+stage.height*dockProgress)
         clip:true
         readonly property int privacyGap:Preferences.privacyIndicatorGap
+        LumaPulse {
+            id: pulse
+            available: clockViewport.stage.panel==="idle" && (IslandState.voiceStop || clockViewport.welcomeAmount===0)
+            anchors.horizontalCenter: parent.horizontalCenter
+        }
         readonly property real restingPrivacyGap:Math.max(privacyGap,2*agentReveal)
         readonly property int privacyPadding:20
         readonly property real dockPrivacyMinimumWidth:privacyGap+(clockPrivacy.dotSize+clockPrivacy.width)/2
@@ -98,7 +104,8 @@ Item {
         // Keep the time legible while a cold panel is still loading.
         readonly property real coverage: Math.min(Tokens.smoothStep((clockViewport.stage.height - Preferences.barHeight) / 112),
             handingOff ? Tokens.smoothStep(clockViewport.stage.incomingOpacity / .25) : 1)
-        opacity: Math.max(clockViewport.dockProgress, clockVisibility * (1 - (1 - holdClock) * coverage))
+        opacity: (1-pulse.amount)*Math.max(clockViewport.dockProgress, clockVisibility * (1 - (1 - holdClock) * coverage))
+        transform: Translate { y: -pulse.amount*Preferences.barHeight*.7 }
         visible: opacity > 0
         Behavior on clockVisibility { NumberAnimation { duration: Tokens.animFast; easing.type: Easing.InOutQuad } }
     }
@@ -107,7 +114,7 @@ Item {
         x:clockViewport.width/2+clockViewport.presentedLabelWidth/2
             +clockViewport.restingPrivacyGap*(1-clockViewport.dockProgress)+clockViewport.privacyGap*clockViewport.dockProgress
             +(dotSize-width)/2
-        y:0;width:22;height:Preferences.barHeight
+        y:(pulse.height-Preferences.barHeight)/2;width:22;height:Preferences.barHeight
         kind:clockViewport.stage.privacySpace||clockViewport.dockProgress>0 ? Audio.indicatorKind : ""
         label:Audio.captureSummary
         onClicked:IslandState.toggle("privacy")
@@ -144,7 +151,7 @@ Item {
         y:Preferences.barHeight*(1-clockViewport.agentReveal+clockViewport.dockProgress)
         height:Preferences.barHeight
         spacing:8
-        opacity:1-clockViewport.dockProgress
+        opacity:(1-clockViewport.dockProgress)*(1-pulse.amount)
         visible:clockViewport.agentReveal>0 && clockViewport.stage.panel==="idle"
         Item {
             anchors.verticalCenter:parent.verticalCenter;width:14;height:14

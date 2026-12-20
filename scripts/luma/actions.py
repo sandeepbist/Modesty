@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pathlib import Path
 import re
 import time
+from . import layout
 
 PANELS = {"settings", "quicksettings", "calendar", "themes", "wallpapers", "wifi", "bluetooth", "display", "sound", "media", "notifhistory", "focus", "performance", "notes", "recorder", "privacy", "power", "launcher"}
 
@@ -28,6 +29,10 @@ def register(names, description, fields=None, required=(), review=False):
     for name in names.split():
         CATALOG[name] = {"description":description, "fields":fields or {}, "required":list(required), "review":review}
 register("open_app close_app", "Launch or gracefully close an exact installed application.", {"id":S}, ["id"])
+for control, (verb, keys) in layout.CONTROLS.items():
+    description = verb + (" a numbered workspace." if control == "workspace_switch" else
+        " an existing window. Use installed app id, or empty id for the active window (sole minimized window for restore).")
+    register(control, description, {k: I if k == "workspace" else S for k in keys}, keys)
 register("volume brightness", "Set observed audio volume or display brightness percentage.", {"level":N}, ["level"])
 register("focus", "Start focus timer. Changing duration restarts it.", {"minutes":I}, ["minutes"])
 register("focus_pause", "Pause or resume active focus timer.", {"paused":B})
@@ -240,6 +245,18 @@ def validated_action(action, applications=(), reminders=(), attached_paths=(), n
         label={"compress":"Create ZIP copy","merge":"Merge PDFs in listed order","export":"Save image copies"}[operation]
         if operation=="export":
             label+=f" · {clean['width']} px · {clean['format']}"
+    elif name in layout.CONTROLS:
+        layout.check_control(name, args)
+        clean, label = dict(args), layout.CONTROLS[name][0]
+        if "id" in args:
+            from .modes import installed
+            title = installed(applications).get(args["id"]) if args["id"] else (
+                "minimized window" if name == "window_restore" else "active window")
+            if not title:
+                raise ValueError("Application is not installed")
+            label += " " + title[:120]
+        if "workspace" in args:
+            label += (" to" if name == "window_move" else "") + f" workspace {args['workspace']}"
     elif name in {"open_app","close_app"}:
         installed = {app["id"]: app["name"] for app in applications if isinstance(app, dict) and isinstance(app.get("id"), str) and isinstance(app.get("name"), str)}
         identifier = args.get("id")

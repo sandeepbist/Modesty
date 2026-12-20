@@ -159,6 +159,71 @@ def media_properties(bus, variant, player, interface):
     return bus.call_sync(player,"/org/mpris/MediaPlayer2","org.freedesktop.DBus.Properties","GetAll",variant.Variant("(s)",(interface,)),None,0,2000,None).unpack()[0]
 
 
+def seek_focused(pid, page, seconds, check):
+    bus, variant = media_bus()
+    interface = "org.mpris.MediaPlayer2.Player"
+
+    def dbus(method, name=None):
+        arg = variant.Variant("(s)",(name,)) if name else None
+        return bus.call_sync("org.freedesktop.DBus","/org/freedesktop/DBus","org.freedesktop.DBus",
+                             method,arg,None,0,1500,None).unpack()[0]
+
+    def read(owner):
+        state = media_properties(bus,variant,owner,interface)
+        meta = state.get("Metadata",{})
+        track = (meta.get("mpris:trackid"),meta.get("xesam:url"),meta.get("xesam:title"),meta.get("mpris:length"))
+        if (not state.get("CanControl") or not state.get("CanSeek") or not track[0]
+                or state.get("PlaybackStatus") not in ("Playing","Paused")
+                or type(state.get("Position")) is not int or state["Position"] < 0
+                or page and track[1] != page):
+            return None
+        return track, state["Position"], (state.get("Rate",1) if state["PlaybackStatus"]=="Playing" else 0)
+
+    matches = {}
+    for name in dbus("ListNames"):
+        if not name.startswith("org.mpris.MediaPlayer2."):
+            continue
+        try:
+            owner = dbus("GetNameOwner",name)
+            if dbus("GetConnectionUnixProcessID",owner) == pid:
+                player = read(owner)
+                if player:
+                    matches[owner] = player[0]
+        except variant.Error:
+            continue
+    if len(matches) != 1:
+        raise ValueError("Couldn’t identify a single seekable player in this window.")
+    owner, track = next(iter(matches.items()))
+    sampled = time.monotonic()
+    current = read(owner)
+    if not current or current[0] != track:
+        raise ValueError("Playback changed before seeking.")
+    position = current[1]
+    goal = max(0,position+seconds*1_000_000)
+    if type(track[3]) is int and track[3]>0:
+        goal = min(goal,track[3])
+    if not check():
+        raise ValueError("Seek cancelled.")
+    if goal == position:
+        return "Already at the playback boundary."
+    bus.call_sync(owner,"/org/mpris/MediaPlayer2",interface,"SetPosition",
+                  variant.Variant("(ox)",(track[0],goal)),None,0,2000,None)
+    for _ in range(12):
+        time.sleep(.1)
+        if not check():
+            raise ValueError("Seek cancelled.")
+        after = read(owner)
+        if not after or after[0] != track:
+            break
+        elapsed = time.monotonic()-sampled
+        expected = position + int(elapsed*current[2]*1_000_000)
+        jump = after[1]-expected
+        if (abs(after[1]-goal)<=min(1_500_000,abs(goal-position)//2)
+                and jump*(goal-position)>0 and abs(jump)>abs(goal-position)//2):
+            return f"Playback at {after[1]//1_000_000} seconds."
+    raise ValueError("Seek sent. Couldn’t verify the new position.")
+
+
 def media_players():
     bus, variant=media_bus()
     names=bus.call_sync("org.freedesktop.DBus","/org/freedesktop/DBus","org.freedesktop.DBus","ListNames",None,None,0,2000,None).unpack()[0]

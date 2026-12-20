@@ -21,6 +21,40 @@ def request_text(query):
     return re.sub(r"^(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?", "", query.strip(), flags=re.I).strip(" .!?")
 
 
+def spoken_request(query, applications):
+    """Only correct a command candidate. Never rewrite dictation or a general prompt."""
+    if query.rstrip().endswith("?"):
+        return query
+    text = request_text(query).casefold()
+    if re.fullmatch(r"(?:resumed|paused) (?:my |the )?(?:music|media)", text):
+        return text.replace("resumed ", "resume ").replace("paused ", "pause ")
+    if re.match(r"^(?:lower|raise|turn|change|adjust|set|increase|decrease|volume|brightness)\b", text):
+        words = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
+        numbers = {word: i for i, word in enumerate(words)}
+        for i, tens in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(), 2):
+            numbers[tens] = 10 * i
+            numbers.update({tens + " " + words[j]: 10 * i + j for j in range(1, 10)})
+        numbers["one hundred"] = 100
+        level = re.fullmatch(r"(.*\b(?:volume|brightness) (?:to )?)([a-z -]+?)\s*(?:%|per ?cent)?", text)
+        if level and (amount := numbers.get(level[2].replace("-", " "))) is not None:
+            return level[1] + str(amount) + "%"
+    if not re.search(r"\b(?:mode|workspace|work space|launch|open|opent3)\b", text):
+        return text
+    from luma.modes import installed, resolve
+    catalog = installed(applications)
+    if re.search(r"\bwork ?space\b", text):
+        text = text.replace("work space", "workspace")
+        text = re.sub(r"\bmode\.\s+", "mode, ", text)
+        text = re.sub(r"(\bworkspace \w+)\.\s+", r"\1, ", text)
+        text = re.sub(r"^((?:remember|save|define|create|make|update) [\w' -]{1,48}?) (?:hold|mood|mowed)\b", r"\1 mode", text)
+    if resolve("t3 code", catalog):
+        text = re.sub(r"^opent3 code\b", "open t3 code", text)
+        def app(match):
+            return match[0] if resolve(match[0], catalog) else "t3 code"
+        text = re.sub(r"\b(?:(?:t|tee) (?:three|3)|33|d3) code\b", app, text)
+    return text
+
+
 def clock(text):
     match = TIME.fullmatch(text.strip())
     if not match:
@@ -203,12 +237,56 @@ def reminder(query, pending=None, now=None):
     return value
 
 
+def window_command(text, applications):
+    """Local fast path for unambiguous navigation. The model has the same tools."""
+    from luma.modes import NUMBER, ORDINAL, installed, resolve
+    text = text.casefold().replace("work space", "workspace")
+    dest = re.fullmatch(r"(.+?) (?:the )?(?:workspace ?(\d{1,2}|\w+)|(\w+) workspace)", text)
+    number = None
+    if dest:
+        text, digit, ordinal = dest.groups()
+        number = (int(digit) if digit and len(digit) <= 2 and digit.isdecimal() else NUMBER.index(digit) if digit in NUMBER
+                  else ORDINAL.index(ordinal)+1 if ordinal in ORDINAL else None)
+        if not number:
+            return None
+        if text in {"go to", "take me to", "switch to", "switch", "jump to", "focus", "change to"}:
+            return {"name": "workspace_switch", "args": {"workspace": number}}
+    if number:
+        match = re.fullmatch(r"(move|send) (.+) to", text)
+    else:
+        match = re.fullmatch(r"(minimi[sz]e|hide|restore|show|focus|bring back|switch to) (.+)", text)
+    if not match:
+        return None
+    verb, target = match.groups()
+    action = ("move" if number else "minimize" if verb.startswith("mini") or verb == "hide"
+              else "restore" if verb in {"restore", "show", "bring back"} else "focus")
+    if re.fullmatch(r"(?:(?:the|this|current|active|my) )*(?:window|app)", target):
+        identifier = ""
+    else:
+        catalog = installed(applications)
+        identifier = resolve(target, catalog)
+        if not identifier and action in {"minimize", "restore", "focus"} and re.fullmatch(r"[a-z]{5,}", target):
+            # Only accept a unique contraction with both ends intact (e.g. Spot-y).
+            matches = [key for key, name in catalog.items() if name.casefold().startswith(target[:-1])
+                       and name.casefold().endswith(target[-1]) and len(name) <= len(target)+2]
+            identifier = matches[0] if len(matches) == 1 else None
+        if not identifier:
+            return None
+    args = {"id": identifier}
+    if number:
+        args["workspace"] = number
+    return {"name": "window_" + action, "args": args}
+
+
 def command(query, applications=()):
     """Exact, explicit desktop commands only. Questions/compound requests use AI."""
     value = request_text(query)
     mode = re.fullmatch(r"(?:change|switch|set|turn)\s+(?:(?:it|appearance|theme)\s+)?(?:to\s+)?(dark|light)(?:\s+(?:mode|theme))?", value, re.I)
     if mode:
         return {"name": "appearance", "args": {"mode": mode[1].lower()}}
+    navigation = window_command(value, applications)
+    if navigation:
+        return navigation
     awake = re.fullmatch(r"(?:stay\s+awake|keep\s+(?:(?:the|my)\s+)?(?:screen|computer|pc|display)\s+awake|keep\s+awake|(?:turn|switch)\s+on\s+(?:keep\s+)?awake)(?:\s+for\s+(.+))?", value, re.I)
     if awake:
         seconds = 0
@@ -224,13 +302,15 @@ def command(query, applications=()):
     if toggle:
         name = "awake" if "awake" in toggle[2].lower() else "nightlight" if "night" in toggle[2].lower() else "peace"
         return {"name": name, "args": {"enabled": toggle[1].lower() == "on"}}
-    level = re.fullmatch(r"(?:set|change|adjust)\s+(?:(?:the|my)\s+)?(volume|brightness)\s+(?:to\s+)?(\d{1,3})(?:\s*(?:%|percent))?", value, re.I)
+    level = re.fullmatch(r"(?:(?:set|change|adjust)\s+|(?:lower|raise|increase|decrease|turn(?: up| down)?)\s+(?=.*\bto\b))?"
+                         r"(?:(?:the|my)\s+)?(volume|brightness)\s+(?:to\s+)?(\d{1,3})(?:\s*(?:%|per ?cent))?", value, re.I)
     if level and int(level[2]) <= 100:
         return {"name": level[1].lower(), "args": {"level": int(level[2])}}
     focus = re.fullmatch(r"(?:start|set)\s+(?:a\s+)?(?:focus(?:\s+timer)?|timer)\s+(?:for\s+)?(\d+)\s*(?:minutes?|mins?|m)", value, re.I)
     if focus and 1 <= int(focus[1]) <= 120:
         return {"name": "focus", "args": {"minutes": int(focus[1])}}
     media = {"pause music": "media_pause", "pause media": "media_pause", "play music": "media_play", "resume music": "media_play", "next track": "media_next", "skip song": "media_next", "previous track": "media_previous", "pause focus": "focus_pause", "resume focus": "focus_pause", "cancel focus": "focus_cancel", "stop focus": "focus_cancel"}
+    value = re.sub(r"^(pause|play|resume) (?:the |my )?(music|media)$", r"\1 music", value, flags=re.I)
     if value.lower() in media:
         args = {"paused": value.lower() == "pause focus"} if media[value.lower()] == "focus_pause" else {}
         return {"name": media[value.lower()], "args": args}
@@ -240,9 +320,10 @@ def command(query, applications=()):
         panels = {"settings": "settings", "control center": "quicksettings", "calendar": "calendar", "themes": "themes", "wallpapers": "wallpapers", "wifi": "wifi", "wi-fi": "wifi", "bluetooth": "bluetooth", "display": "display", "sound": "sound", "notifications": "notifhistory", "performance": "performance"}
         if name in panels:
             return {"name": "open_panel", "args": {"panel": panels[name]}}
-        apps = [a for a in applications if isinstance(a, dict) and isinstance(a.get("name"), str) and (a["name"].lower() == name or len(name)>=3 and a["name"].lower().startswith(name+" "))]
-        if len(apps) == 1 and isinstance(apps[0].get("id"), str):
-            return {"name": "open_app", "args": {"id": apps[0]["id"]}}
+        from luma.modes import installed, resolve
+        identifier = resolve(name, installed(applications))
+        if identifier:
+            return {"name": "open_app", "args": {"id": identifier}}
     return None
 
 
@@ -250,7 +331,7 @@ def commands(query, applications=()):
     single = command(query, applications)
     if single:
         return [single]
-    parts = re.split(r"\s+(?:and(?:\s+then)?|then)\s+(?=(?:change|switch|set|turn|stay|keep|open|launch|start|pause|resume|cancel|stop)\b)", query.strip(), flags=re.I)
+    parts = re.split(r"\s+(?:and(?:\s+then)?|then)\s+(?=(?:change|switch|set|turn|stay|keep|open|launch|start|pause|resume|cancel|stop|minimi[sz]e|restore|hide|focus|move|go)\b)", query.strip(), flags=re.I)
     if 2 <= len(parts) <= 4:
         actions = [command(part, applications) for part in parts]
         if all(actions):

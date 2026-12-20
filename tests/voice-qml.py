@@ -24,7 +24,7 @@ with tempfile.TemporaryDirectory(prefix='modesty-voice-qml-') as directory:
     source = source.replace('interval:180000', 'interval:300')
     (services / 'Voice.qml').write_text(source)
     stubs = {
-        'Preferences': 'property bool preview:false; property bool lumaVoice:true; property bool lumaVoiceWarm:false',
+        'Preferences': 'property bool preview:false; property bool lumaVoice:true; property bool lumaVoiceWarm:false;property bool lumaOpenAiLive:false; property bool lumaDesktopView:false; property bool lumaGeminiLive:false;property bool lumaVoiceAI:false;property bool searchAiEnabled:false;property bool lumaCodexPlanner:false;property bool lumaLearnShortcuts:false;property bool lumaLiveView:false;property bool lumaVoiceWindows:false',
         'Session': 'property bool locked:false; function isLocked():bool {return locked;}',
         'CanvasState': 'property bool opened:false; function show():void {opened=true;}',
         'Luma': 'property bool busy:false',

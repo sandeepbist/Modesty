@@ -113,6 +113,13 @@
   "searchAiModel": "gemini-3.5-flash-lite",
   "lumaVoice": true,
   "lumaVoiceWarm": false,
+  "lumaVoiceAI": false,
+  "lumaGeminiLive": false,
+  "lumaOpenAiLive": false,
+  "lumaDesktopView": false,
+  "lumaCodexPlanner": false,
+  "lumaVoiceWindows": false,
+  "lumaLiveView": false,
   "lumaAccess": "review",
   "lumaKnowledgeRoots": []
 }
