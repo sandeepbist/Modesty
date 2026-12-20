@@ -21,7 +21,7 @@ if not args.isolated_home or os.geteuid()==0:
 ROOT=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('installer',ROOT/'install.py')
 installer=importlib.util.module_from_spec(spec);spec.loader.exec_module(installer)
-missing=installer.missing_core(installer.installed_packages())
+missing=installer.missing_packages(installer.installed_packages())
 if missing or installer.missing_services():
     raise SystemExit('Existing packages/services required first; this check does not install them: '+', '.join(missing))
 with tempfile.TemporaryDirectory(prefix='modesty-cli-check-') as directory:
@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory(prefix='modesty-cli-check-') as directory:
     for name in ('WAYLAND_DISPLAY','HYPRLAND_INSTANCE_SIGNATURE','XDG_SESSION_ID','DISPLAY','DBUS_SESSION_BUS_ADDRESS','MODESTY_PREVIEW'):
         env.pop(name,None)
     def cli(*flags,answers=None,expected=0):
-        result=subprocess.run(['python3',str(repo/'install.py'),*flags],env=env,input=answers,capture_output=True,text=True,timeout=90)
+        result=subprocess.run([str(repo/'install.sh'),*flags],env=env,input=answers,capture_output=True,text=True,timeout=90)
         if result.returncode!=expected:raise RuntimeError(result.stdout+'\n'+result.stderr)
         return result.stdout
     def restricted_icons(case):
@@ -59,8 +59,17 @@ with tempfile.TemporaryDirectory(prefix='modesty-cli-check-') as directory:
     packages=subprocess.check_output(['pacman','-Qq'],text=True)
     cli('--install-voice',answers='n\n',expected=130)
     assert not (home/'.local/share/modesty/stt-moonshine-venv').exists()
-    prefix=['n']+(['n'] if any(p not in installer.installed_packages() for p in installer.EXTRAS) else [])
-    selected=prefix+['y','y','y','n','n','y','n','n','n']
+    menu=cli('--list-features')
+    assert all(name in menu for name in installer.FEATURES)
+    cli('--features','desktop,typo',expected=2)
+    cli('--features','fonts','--uninstall',expected=2)
+    cli('--features','openai-live','--non-interactive',expected=2)
+    cli(answers='q\n')
+    preview=cli('--features','fonts,wallpapers','--dry-run')
+    assert 'Wallpapers' in preview and 'fonts/modesty' in preview
+    assert 'Required packages' not in preview and 'System services' not in preview
+    assert not (home/'.local/share/fonts/modesty').exists() and not (home/'Pictures/Wallpapers').exists()
+    selected=['desktop,shell,apps,fonts']
     for approval in ('n',''):
         output=cli(answers='\n'.join(selected+[approval])+'\n')
         assert output.index('Would replace '+str(fish))<output.index('Apply these files with backups')
@@ -81,6 +90,16 @@ with tempfile.TemporaryDirectory(prefix='modesty-cli-check-') as directory:
     assert not recovery.exists() and icon.read_bytes()==content
     assert fish.read_text()=='original fish config\n' and fish.stat().st_mode&0o777==0o640
     assert subprocess.check_output(['pacman','-Qq'],text=True)==packages
+    cli('--features','fonts','--non-interactive')
+    assert (home/'.local/share/fonts/modesty/InterVariable.ttf').is_file()
+    assert fish.read_text()=='original fish config\n' and not (home/'.config/hypr').exists()
+    cli('--features','wallpapers','--non-interactive')
+    wallpapers=[file for file in (home/'Pictures/Wallpapers').rglob('*') if file.is_file()]
+    assert wallpapers and not (home/'.local/state/modesty/preferences.json').exists()
+    cli('--uninstall','--non-interactive')
+    assert not (home/'.local/share/fonts/modesty/InterVariable.ttf').exists()
+    assert not any(file.exists() for file in wallpapers)
+    assert fish.read_text()=='original fish config\n'
     # Even an interrupted zero-file transaction needs explicit recovery approval.
     journal=receipt.with_name('transaction.json')
     journal.write_text(json.dumps(dict(home=str(home),state=str(home/'.local/state'),before={},receipt=json.loads(receipt.read_text()))))

@@ -29,6 +29,7 @@ commands = [
     [sys.executable, 'tests/luma-navigation.py'],
     [sys.executable, 'tests/luma-controls.py'],
     [sys.executable, 'tests/luma-computer.py'],
+    [sys.executable, 'tests/luma-drag.py'],
     [sys.executable, 'tests/luma-planner.py'],
     [sys.executable, 'tests/luma-destinations.py'],
     [sys.executable, 'tests/notes.py'],

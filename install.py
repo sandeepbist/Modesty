@@ -22,9 +22,20 @@ SETUP = ROOT / "setup"
 STATE = Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local/state")
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
 
-CORE = "hyprland quickshell hyprpm networkmanager network-manager-applet bluez bluez-utils pipewire pipewire-pulse wireplumber brightnessctl foot fish starship matugen hyprsunset flameshot fuzzel cliphist wl-clipboard slurp grim wayland wayland-protocols wf-recorder gpu-screen-recorder ffmpeg playerctl cava polkit-gnome python-dbus python-gobject python-pillow qt6ct qt6-wayland qt6-imageformats qt6-multimedia xdg-desktop-portal-hyprland gnome-keyring trash-cli jq thunar xdg-utils poppler adw-gtk-theme ttf-material-symbols-variable ttf-jetbrains-mono-nerd noto-fonts-emoji git base-devel cmake ninja meson btop discord obsidian libqalculate lm_sensors ripgrep fastfetch chafa hyprpicker libnotify wtype bubblewrap".split()
-EXTRAS = "spotify spicetify-cli zen-browser-bin pwvucontrol ttf-rubik-vf ttf-phosphor-icons tesseract tesseract-data-eng".split()
-CORE += ["at-spi2-core", "python-websockets", "firefox", "pavucontrol", "adwaita-cursors", "adwaita-icon-theme", "upower", "xdg-desktop-portal-gtk"]
+APP_PACKAGES = "foot fish starship flameshot qt6ct fastfetch adw-gtk-theme".split()
+DESKTOP_PACKAGES = """
+    foot fish flameshot qt6ct adw-gtk-theme
+    hyprland quickshell hyprpm networkmanager network-manager-applet bluez bluez-utils
+    pipewire pipewire-audio pipewire-pulse wireplumber brightnessctl matugen hyprsunset
+    fuzzel cliphist wl-clipboard slurp grim wayland wayland-protocols wf-recorder
+    gpu-screen-recorder ffmpeg playerctl cava polkit-gnome python-dbus python-gobject
+    python-pillow qt6-wayland qt6-imageformats qt6-multimedia xdg-desktop-portal-hyprland
+    gnome-keyring trash-cli jq thunar xdg-utils poppler ttf-material-symbols-variable
+    ttf-jetbrains-mono-nerd noto-fonts-emoji git base-devel btop
+    libqalculate lm_sensors ripgrep chafa hyprpicker libnotify wtype bubblewrap
+    firefox pavucontrol adwaita-cursors adwaita-icon-theme upower xdg-desktop-portal-gtk
+""".split()
+CORE = list(dict.fromkeys(DESKTOP_PACKAGES + APP_PACKAGES))
 STATE_DEFAULTS = (
     "appearance.json", "bindings.json", "control-layout.json", "preferences.json",
     "sequences.txt", "theme.json", "wallpaper.json", "wallpaper-data.json", "wallpaper-palette.json",
@@ -34,6 +45,82 @@ PLUGINS = {
     "scrolloverview": "https://github.com/yayuuu/hyprland-scroll-overview.git",
 }
 PLUGIN_QUEUE = STATE / "modesty/plugins-pending.json"
+
+DEFAULT_FEATURES = ("desktop", "shell", "apps", "wallpapers", "spotify", "fonts")
+FEATURES = {
+    "desktop": "Hyprland startup, keybinds, rules and layout",
+    "shell": "Modesty settings, themes, island and terminal artwork",
+    "apps": "Foot, Fish, Starship, GTK, Qt, Flameshot and Fastfetch settings",
+    "wallpapers": "Bundled wallpapers",
+    "spotify": "Spicetify theme files only",
+    "fonts": "Bundled fonts",
+    "terminal-effects": "Animated Kitty profile alongside Foot",
+    "local-voice": "Luma offline English speech recognition (Moonshine)",
+    "openai-live": "Luma GPT-Live audio and video runtime (WebRTC)",
+    "gemini-live": "Luma Gemini Live streaming dependencies",
+    "window-control": "Luma accessibility, typing and pointer tools",
+    "dynamic-cursors": "Hyprland cursor effects",
+    "scrolloverview": "Hyprland Super+Tab overview",
+    "discord": "Discord",
+    "obsidian": "Obsidian",
+    "ocr": "English text recognition (Tesseract)",
+    "spotify-app": "Spotify and Spicetify CLI (AUR)",
+    "zen": "Zen Browser (AUR)",
+    "pwvucontrol": "Pwvucontrol audio mixer (AUR)",
+    "extra-fonts": "Rubik and Phosphor fonts (AUR)",
+}
+PACKAGES = {
+    "desktop": DESKTOP_PACKAGES, "shell": DESKTOP_PACKAGES, "apps": APP_PACKAGES,
+    "terminal-effects": ["fish", "kitty"],
+    "local-voice": ["pipewire-audio"],
+    "openai-live": ["pipewire-audio", "grim", "python-pillow"],
+    "gemini-live": ["pipewire-audio", "python-websockets"],
+    "window-control": "at-spi2-core python-gobject python-pillow wtype grim wayland wayland-protocols base-devel".split(),
+    **{name: ["hyprland", "hyprpm", "git", "base-devel", "cmake", "ninja", "meson"] for name in PLUGINS},
+    "discord": ["discord"], "obsidian": ["obsidian"],
+    "ocr": ["tesseract", "tesseract-data-eng"],
+}
+AUR_PACKAGES = {
+    "spotify-app": ["spotify", "spicetify-cli"], "zen": ["zen-browser-bin"],
+    "pwvucontrol": ["pwvucontrol"], "extra-fonts": ["ttf-rubik-vf", "ttf-phosphor-icons"],
+}
+RUNTIMES = ("local-voice", "openai-live")
+
+
+def show_features():
+    print("Choose features by name or number. * marks the default desktop.\n")
+    for number, (name, label) in enumerate(FEATURES.items(), 1):
+        mark = "*" if name in DEFAULT_FEATURES else " "
+        print(f" {number:2} {mark} {name:18} {label}")
+    print("\nUse commas or spaces, e.g. fonts,wallpapers or default,openai-live.")
+
+
+def parse_features(values):
+    names = list(FEATURES)
+    selected = set()
+    for value in values:
+        for item in value.lower().split(","):
+            if item == "default":
+                selected.update(DEFAULT_FEATURES)
+            elif item in FEATURES:
+                selected.add(item)
+            elif item.isdecimal() and 1 <= int(item) <= len(names):
+                selected.add(names[int(item)-1])
+            else:
+                raise ValueError(f"Unknown feature {item!r}. Use --list-features to see the choices.")
+    return [name for name in names if name in selected]
+
+
+def choose_features():
+    show_features()
+    while True:
+        answer = input("Features [Enter for default, q to cancel] > ").strip()
+        if answer.lower() in ("q", "quit"):
+            return []
+        try:
+            return parse_features(re.sub(r"\s*,\s*", ",", answer).split() or ["default"])
+        except ValueError as error:
+            print(error)
 
 
 def ask(label, default=True):
@@ -54,19 +141,24 @@ def run(*args, cwd=None, env=None):
     subprocess.run(args, check=True, cwd=cwd, env=env)
 
 
-def install_voice():
+def install_voice(feature="local-voice"):
     missing_uv = not shutil.which("uv")
-    print('Local voice downloads Moonshine Small English and an isolated Python runtime.')
-    print('Runtime: $XDG_DATA_HOME/modesty/stt-moonshine-venv (default ~/.local/share).')
-    print('Models: $XDG_CACHE_HOME/modesty/voice-moonshine (default ~/.cache).')
+    if feature == "openai-live":
+        print("GPT-Live downloads an isolated WebRTC runtime to $XDG_DATA_HOME/modesty/gpt-live.")
+        script, option = "luma-live.py", "--install-openai"
+    else:
+        print("Local voice downloads Moonshine Small English and an isolated Python runtime.")
+        print("Runtime: $XDG_DATA_HOME/modesty/stt-moonshine-venv (default ~/.local/share).")
+        print("Models: $XDG_CACHE_HOME/modesty/voice-moonshine (default ~/.cache).")
+        script, option = "luma-voice.py", "--install"
     if missing_uv:
         print('Missing uv: installing it requires sudo pacman -Syu --needed uv, a full Arch upgrade.')
-    if not ask("Install local English voice input for Luma (Moonshine Small CPU runtime)?", False):
-        print('Local voice skipped.')
+    if not ask(f"Download and install {FEATURES[feature]}?", False):
+        print(f'{feature} skipped.')
         return False
     if missing_uv:
         run("sudo", "pacman", "-Syu", "--needed", "uv")
-    run("python3", str(ROOT / "scripts/luma-voice.py"), "--install")
+    run("python3", str(ROOT / "scripts" / script), option)
     return True
 
 
@@ -121,10 +213,47 @@ def installed_packages():
     return set(result.stdout.splitlines())
 
 
-def missing_core(installed):
+def missing_packages(installed, packages=CORE):
     alternatives = {"hyprland": ("hyprland-git",), "quickshell": ("quickshell-git",),
-                    "hyprpm": ("hyprpm-git",), "firefox": ("zen-browser-bin", "zen-browser")}
-    return [p for p in CORE if p not in installed and not any(name in installed for name in alternatives.get(p, ()))]
+                    "hyprpm": ("hyprpm-git",), "firefox": ("zen-browser-bin", "zen-browser"),
+                    "zen-browser-bin": ("zen-browser",), "pavucontrol": ("pwvucontrol",)}
+    return [p for p in packages if p not in installed and not any(name in installed for name in alternatives.get(p, ()))]
+
+
+def prepare_packages(features, dry_run, non_interactive):
+    packages = list(dict.fromkeys(p for name in features for p in PACKAGES.get(name, ())))
+    aur = [p for name in features for p in AUR_PACKAGES.get(name, ())]
+    installed = installed_packages() if packages or aur else set()
+    extras = missing_packages(installed, aur)
+    if extras and not (shutil.which("paru") or shutil.which("yay")):
+        packages.extend(p for p in ("git", "base-devel") if p not in packages)
+    core = missing_packages(installed | set(aur), packages)
+    if packages:
+        print("Required packages:", ", ".join(core) or "all installed")
+    if aur:
+        print("AUR packages:", ", ".join(extras) or "all installed")
+    if dry_run:
+        return True
+    if core:
+        print('Proposed fix: install the listed required packages with a full Arch upgrade. File rollback does not undo package changes.')
+        if non_interactive or not ask("Update Arch and install the listed packages?", False):
+            raise RuntimeError("Required packages are missing; no dotfiles were changed.")
+        run("sudo", "pacman", "-Syu", "--needed", *core)
+        core = missing_packages(installed_packages() | set(aur), packages)
+        if core:
+            raise RuntimeError("Required packages still missing: " + ", ".join(core))
+    if extras:
+        if not ask("Install the selected AUR packages with paru or yay?", False):
+            print("AUR packages skipped. No dotfiles changed.")
+            return False
+        helper = aur_helper()
+        if not helper:
+            raise RuntimeError("Install paru or yay to install selected AUR packages. No dotfiles changed.")
+        run(helper, "-S", "--needed", *extras)
+        missing = missing_packages(installed_packages(), packages + aur)
+        if missing:
+            raise RuntimeError("Selected packages still missing: " + ", ".join(missing))
+    return True
 
 
 def plugin_status():
@@ -169,25 +298,19 @@ def install_plugins(names):
     return True
 
 
-def choose_groups():
-    return [name for name, label in (
-        ("desktop", "Install saved Hyprland keybinds, window rules and layout?"),
-        ("shell", "Install Modesty settings, themes and terminal artwork?"),
-        ("apps", "Install foot, fish, GTK/Qt, Flameshot and prompt settings?"),
-        ("wallpapers", "Install the wallpapers supplied with this repo?"),
-        ("spotify", "Install Spotify theme files?"),
-        ("fonts", "Install bundled fonts for other apps?"),
-    ) if ask(label)]
-
-
-def choose_plugins():
-    return [name for name, label in (
-        ("dynamic-cursors", "Install optional dynamic cursor effects with the bundled stretch/shake settings?"),
-        ("scrolloverview", "Install optional Super+Tab window overview with the bundled layout settings?"),
-    ) if ask(label, False)]
+def pending_plugins():
+    if not PLUGIN_QUEUE.exists():
+        return []
+    names = json.loads(PLUGIN_QUEUE.read_text())
+    if not isinstance(names, list) or not names or any(not isinstance(name, str) or name not in PLUGINS for name in names):
+        raise RuntimeError("Invalid pending plugin selection.")
+    return names
 
 
 def save_plugin_queue(names):
+    if not names:
+        PLUGIN_QUEUE.unlink(missing_ok=True)
+        return
     PLUGIN_QUEUE.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=PLUGIN_QUEUE.parent, delete=False) as handle:
         temporary = Path(handle.name)
@@ -306,17 +429,52 @@ def choose_terminal_effects():
     return True
 
 
+def prepare_desktop(non_interactive):
+    services = missing_services()
+    if services:
+        print("Disabled system services:", ", ".join(services))
+        print("Enabling starts them now and on future boots. Check your current network manager first.")
+        if non_interactive or not ask("Enable these services before dotfiles?", False):
+            raise RuntimeError("Required services are disabled; no dotfiles were changed.")
+        run("sudo", "systemctl", "enable", "--now", *services)
+        if missing_services():
+            raise RuntimeError("Required services could not be enabled; no dotfiles were changed.")
+    compatibility.require(ROOT, live=False)
+    spec = importlib.util.spec_from_file_location('install_session', ROOT/'scripts/session-control.py')
+    control = importlib.util.module_from_spec(spec); spec.loader.exec_module(control)
+    try:
+        control.validate_shell(headless=not bool(os.environ.get('WAYLAND_DISPLAY')))
+    except compatibility.QtMismatch as error:
+        print(error)
+        print('Proposed fix: rebuild the installed stable/git Quickshell variant as your user, installing build dependencies and the rebuilt package with sudo. Needs at least 3 GiB temporary space; configs wait for validation.')
+        if non_interactive or not ask('Rebuild your installed Quickshell variant for current Qt? Source compilation may take several minutes.', False):
+            raise
+        rebuild_quickshell(installed_packages())
+        compatibility.require(ROOT, live=False)
+        control.validate_shell(headless=not bool(os.environ.get('WAYLAND_DISPLAY')))
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--dry-run", action="store_true", help="show changes without installing")
-    parser.add_argument("--non-interactive", action="store_true", help="install all saved files only when dependencies are ready")
-    parser.add_argument("--finish-plugins", action="store_true", help="build the plugins selected during installation after Hyprland starts")
-    parser.add_argument("--install-terminal-effects", action="store_true", help="interactively install only the optional animated Kitty profile")
-    parser.add_argument("--install-voice", action="store_true", help="install only optional local voice and its dependencies")
-    parser.add_argument("--uninstall", action="store_true", help="back up current installed files and restore recorded originals")
-    parser.add_argument("--adopt-existing", action="store_true", help="record exact template matches from an older installation; originals remain unknown")
-    parser.add_argument("--recover-install", action="store_true", help="back up surviving files and restore an interrupted file transaction")
+    parser.add_argument("--non-interactive", action="store_true", help="apply selected files only when dependencies are ready")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--list-features", action="store_true", help="list features and exit")
+    mode.add_argument("--features", nargs="+", action="extend", metavar="NAME", help="feature names or numbers, separated by commas or spaces. Use default for the six saved groups")
+    mode.add_argument("--finish-plugins", action="store_true", help="build the plugins selected during installation after Hyprland starts")
+    mode.add_argument("--install-terminal-effects", action="store_true", help="interactively install only the optional animated Kitty profile")
+    mode.add_argument("--install-voice", action="store_true", help="install only optional local voice and its dependencies")
+    mode.add_argument("--uninstall", action="store_true", help="back up current installed files and restore recorded originals")
+    mode.add_argument("--adopt-existing", action="store_true", help="record exact template matches from an older installation; originals remain unknown")
+    mode.add_argument("--recover-install", action="store_true", help="back up surviving files and restore an interrupted file transaction")
     args = parser.parse_args()
+    if args.list_features:
+        show_features()
+        return
+    try:
+        features = parse_features(args.features) if args.features else list(DEFAULT_FEATURES)
+    except ValueError as error:
+        parser.error(str(error))
     if os.geteuid() == 0:
         parser.error("Run as your desktop user, not root; the installer uses sudo only for packages.")
     maintenance = args.uninstall or args.adopt_existing or args.recover_install
@@ -329,10 +487,8 @@ def main():
     if CONFIG != HOME / ".config":
         parser.error("This saved Hyprland config requires the default ~/.config directory; unset XDG_CONFIG_HOME before installing.")
     if maintenance:
-        if sum((args.uninstall, args.adopt_existing, args.recover_install)) != 1 or args.finish_plugins or args.install_voice or args.install_terminal_effects:
-            parser.error('Choose only one uninstall, adoption or recovery operation.')
         if args.adopt_existing:
-            files = planned_files(["desktop", "shell", "apps", "spotify", "wallpapers", "fonts", "terminal-effects"])
+            files = planned_files([*DEFAULT_FEATURES, "terminal-effects"])
             installation.adopt(files, rendered, ROOT, HOME, STATE, True)
             if not args.dry_run and (args.non_interactive or ask('Adopt exact matches? Originals are unknown; uninstall will back up these files before removal.', False)):
                 installation.adopt(files, rendered, ROOT, HOME, STATE)
@@ -366,7 +522,7 @@ def main():
                     installation.recover(ROOT, HOME, STATE)
         return
     if args.install_terminal_effects:
-        if args.non_interactive or args.install_voice or args.finish_plugins:
+        if args.non_interactive:
             parser.error("--install-terminal-effects requires a separate interactive setup")
         if args.dry_run:
             install_files(["terminal-effects"], True)
@@ -382,7 +538,7 @@ def main():
         print("Terminal effects installed. Run modesty-terminal in Fish or open the animated terminal from Settings.")
         return
     if args.install_voice:
-        if args.dry_run or args.non_interactive or args.finish_plugins:
+        if args.dry_run or args.non_interactive:
             parser.error("--install-voice requires interactive setup")
         try:
             if install_voice():
@@ -399,12 +555,10 @@ def main():
     if args.finish_plugins:
         if args.dry_run or args.non_interactive:
             parser.error("--finish-plugins requires an interactive terminal")
-        if not PLUGIN_QUEUE.exists():
+        names = pending_plugins()
+        if not names:
             print("No plugin installation pending.")
             return
-        names = json.loads(PLUGIN_QUEUE.read_text())
-        if not isinstance(names, list) or not names or any(name not in PLUGINS for name in names):
-            raise RuntimeError("Invalid pending plugin selection.")
         try:
             completed = install_plugins(names)
         except (subprocess.CalledProcessError, RuntimeError) as error:
@@ -417,102 +571,71 @@ def main():
         return
     print(f"Modesty desktop installer\nRepository: {ROOT}\nHome: {HOME}")
 
-    installed = installed_packages()
-    core = missing_core(installed)
-    extras = [p for p in EXTRAS if p not in installed]
-    print("Required packages:", ", ".join(core) if core else "all installed")
-    print("Optional extras:", ", ".join(extras) if extras else "all installed")
+    if not (args.features or args.dry_run or args.non_interactive):
+        features = choose_features()
+        if not features:
+            print("Cancelled. No changes made.")
+            return
+    groups = [name for name in features if name in DEFAULT_FEATURES or name == "terminal-effects"]
+    plugins = [name for name in features if name in PLUGINS]
+    desktop = "desktop" in groups or "shell" in groups
+    if args.non_interactive and not args.dry_run and any(name not in DEFAULT_FEATURES for name in features):
+        parser.error("--non-interactive only supports saved file groups. Run interactive setup for optional features.")
+    print("Selected:", ", ".join(features))
+    if plugins:
+        print("Hyprland plugins:", ", ".join(plugins))
+    for name in RUNTIMES:
+        if name in features:
+            print("Download with uv:", FEATURES[name])
+    if any(name in features for name in ("openai-live", "gemini-live", "window-control")):
+        print("Configure providers and permissions in Voice settings. Setup does not start capture.")
+    if args.dry_run and any(name in features for name in RUNTIMES) and not shutil.which("uv"):
+        print("Voice downloads require uv. Setup will ask before installing it with pacman.")
+    if not prepare_packages(features, args.dry_run, args.non_interactive):
+        return
     if args.dry_run:
-        print("Optional terminal effects: excluded; use --install-terminal-effects for interactive setup")
-        print("Optional local voice: isolated Moonshine Small CPU runtime and model (installed on request)")
-        print("Hyprland plugins:", ", ".join(missing_plugins()) or "both present")
-        print("System services:", ", ".join(missing_services()) or "both enabled")
-        print("Python modules:", ", ".join(name for name in ("dbus", "gi") if importlib.util.find_spec(name) is None) or "both present")
-        install_files(["desktop", "shell", "apps", "spotify", "wallpapers", "fonts"], True)
+        if desktop:
+            print("System services:", ", ".join(missing_services()) or "both enabled")
+            for error in compatibility.inspect(ROOT, live=False, probe_startup=False)["errors"]:
+                print("Desktop prerequisite:", error)
+        if groups:
+            install_files(groups, True)
         return
 
-    if core:
-        print('Proposed fix: install the listed required packages with a full Arch upgrade. File rollback does not undo package changes.')
-        if args.non_interactive or not ask("Update Arch and install required packages before dotfiles?", False):
-            raise RuntimeError("Required packages are missing; no dotfiles were changed.")
-        run("sudo", "pacman", "-Syu", "--needed", *core)
-        installed = installed_packages()
-        core = missing_core(installed)
-        if core:
-            raise RuntimeError("Required packages still missing: " + ", ".join(core))
-    else:
-        print("Required packages ready.")
-
-    if not args.non_interactive:
-        install_voice()
-
-    if extras and not args.non_interactive and ask("Install optional apps, Spotify tools, and extra fonts?", False):
-        helper = aur_helper()
-        if not helper:
-            print("An AUR helper is needed for optional extras. Install paru/yay, then rerun for those apps.")
-        else:
-            run(helper, "-S", "--needed", *extras)
-
-    if importlib.util.find_spec("dbus") is None or importlib.util.find_spec("gi") is None:
-        raise RuntimeError("Python D-Bus/GObject modules unavailable; no dotfiles were changed.")
-    services = missing_services()
-    if services:
-        print("Disabled system services:", ", ".join(services))
-        print('Proposed fix: enable and start these services now and on future boots. Existing network management may need manual review.')
-        if args.non_interactive or not ask("Enable these services before dotfiles?", False):
-            raise RuntimeError("Required services are disabled; no dotfiles were changed.")
-        run("sudo", "systemctl", "enable", "--now", *services)
-        if missing_services():
-            raise RuntimeError("Required services could not be enabled; no dotfiles were changed.")
-    if args.non_interactive:
-        groups = ["desktop", "shell", "apps", "spotify", "wallpapers", "fonts"]
-    else:
-        groups = choose_groups()
-        if not groups:
-            print("No dotfiles changed.")
-            return
-    if not args.non_interactive and "apps" in groups and choose_terminal_effects():
-        groups.append("terminal-effects")
-    plugins = choose_plugins() if not args.non_interactive and "desktop" in groups else []
-    if any(group in groups for group in ('desktop', 'shell')):
-        compatibility.require(ROOT, live=False)
-        spec = importlib.util.spec_from_file_location('install_session', ROOT/'scripts/session-control.py')
-        control = importlib.util.module_from_spec(spec); spec.loader.exec_module(control)
-        try:
-            control.validate_shell(headless=not bool(os.environ.get('WAYLAND_DISPLAY')))
-        except compatibility.QtMismatch as error:
-            print(error)
-            print('Proposed fix: rebuild the installed stable/git Quickshell variant as your user, installing build dependencies and the rebuilt package with sudo. Needs at least 3 GiB temporary space; configs wait for validation.')
-            if args.non_interactive or not ask('Rebuild your installed Quickshell variant for current Qt? Source compilation may take several minutes.', False):
-                raise
-            rebuild_quickshell(installed_packages())
-            compatibility.require(ROOT, live=False)
-            control.validate_shell(headless=not bool(os.environ.get('WAYLAND_DISPLAY')))
-    if not args.non_interactive:
+    for name in RUNTIMES:
+        if name in features:
+            install_voice(name)
+    if "terminal-effects" in groups and not choose_terminal_effects():
+        groups.remove("terminal-effects")
+    if desktop:
+        prepare_desktop(args.non_interactive)
+    if groups and not args.non_interactive:
         install_files(groups, True)
         print('Existing files will be backed up before replacement. Backup location:', STATE/'modesty-install-backups')
         if not ask("Apply these files with backups for existing files?", False):
             print('No dotfiles changed. Earlier approved package, service or voice steps are retained.')
             return
-    install_files(groups, False)
-    if not args.non_interactive and "desktop" in groups and not plugins:
-        PLUGIN_QUEUE.unlink(missing_ok=True)
+    if groups:
+        install_files(groups, False)
     if plugins:
-        save_plugin_queue(plugins)
+        pending = [name for name in pending_plugins() if name not in plugins]
+        save_plugin_queue(pending + plugins)
         # Fresh TTY installs cannot use hyprpm until the first compositor login.
         if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
             try:
                 if install_plugins(plugins):
-                    PLUGIN_QUEUE.unlink()
+                    save_plugin_queue(pending)
             except (subprocess.CalledProcessError, RuntimeError) as error:
                 print(f"Optional plugins need a retry: {error}")
         if PLUGIN_QUEUE.exists():
-            print("Selected plugins will install in a terminal on your next Hyprland login.")
+            print("Plugin setup pending. Modesty’s Hyprland startup will offer to finish it at login.")
             print("Manual retry:", shlex.join(["python3", str(ROOT / "install.py"), "--finish-plugins"]))
     if "fonts" in groups and shutil.which("fc-cache"):
         run("fc-cache", "-f", str(HOME / ".local/share/fonts/modesty"))
-    print("Install complete. Log out and start a Hyprland session to load Modesty and saved keybinds.")
-    print("Network, Bluetooth, Spotify and keyring accounts need your normal sign-in on the new machine.")
+    if desktop:
+        print("Desktop files installed. Start a compatible Hyprland session to load Modesty.")
+    elif groups:
+        print("Selected files installed.")
 
 
 if __name__ == "__main__":

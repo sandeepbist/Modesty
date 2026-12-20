@@ -7,6 +7,8 @@ Entries are prepared before publishing. GitHub Releases records which versions h
 
 ### Added
 
+- The installer lets you choose features by name or number, preview a selection and add individual components later. Hyprland 0.57.x joins the supported versions.
+- Luma can listen continuously in the island, use optional live voice providers and operate window controls with permission.
 - AI Accounts shows Codex quotas and reset times. With T3 Code running, it can add accounts, switch compatible threads, and optionally switch accounts based on quota.
 - The island expands into a dock with workspace controls, media, the clock, active timers, and status.
 - Settings offers a modern lock screen with a translucent clock and animated password dots. The legacy layout remains available.

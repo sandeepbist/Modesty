@@ -23,24 +23,48 @@ cd ~/App/Modesty
 ./install.sh
 ```
 
-Run the installer as your desktop user. It lists proposed changes, asks before
-applying them, and backs up files it replaces. Approval defaults to **No**. You
-can keep your current wallpaper and skip optional apps, plugins, and voice input.
+Run the installer as your desktop user. **Enter** selects the six starred
+groups. To customize, type names or numbers separated by commas or spaces.
+Type `q` to cancel. Review the proposed changes before approving them.
 
-After installation, select **Hyprland** in your login manager or run
+```sh
+./install.sh --list-features
+./install.sh --features fonts,wallpapers --dry-run
+./install.sh --features desktop,shell,apps,fonts
+./install.sh --features default,openai-live,window-control
+```
+
+| Selection | What it installs |
+| --- | --- |
+| `default` | `desktop`, `shell`, `apps`, `wallpapers`, `spotify` and `fonts` |
+| `desktop`, `shell` | Hyprland startup and shortcuts, or Modesty settings and themes. Both require the desktop runtime. |
+| `apps`, `terminal-effects` | App configs, or a separate animated Kitty profile |
+| `wallpapers`, `fonts`, `spotify` | Bundled artwork, fonts or Spicetify theme files |
+| `local-voice`, `openai-live`, `gemini-live`, `window-control` | Individual Luma runtimes and tools. Set up keys and permissions in **Settings → Luma → Voice**. |
+| `dynamic-cursors`, `scrolloverview` | Optional Hyprland plugins |
+| `discord`, `obsidian`, `ocr` | Individual Arch packages for apps or English text recognition |
+| `spotify-app`, `zen`, `pwvucontrol`, `extra-fonts` | Optional AUR packages |
+
+Rerun with just the features you want to add. Skipped groups stay in place.
+Omit `wallpapers` to keep your current wallpaper and its palette. For example,
+`./install.sh --features openai-live` adds the WebRTC runtime without replacing
+your settings or starting a paid session.
+
+After installing the desktop, select **Hyprland** in your login manager or run
 `start-hyprland` from a TTY. Keep the checkout at the same path because startup
 and shortcuts use it.
 
 <details>
 <summary>Install previews, backups and path requirements</summary>
 
-- Use `--dry-run` to preview changes without writing anything: `./install.sh --dry-run`.
+- Use `--dry-run` to preview the named features. With no selection it previews the default desktop.
 - Existing files are backed up before replacement. Package installation uses a
   full Arch update; AUR apps and local voice are separate choices.
 - Declining or cancelling stops that step. Earlier approved package, service and
   model changes are retained; file rollback only restores configs.
-- `--non-interactive` explicitly approves all saved configs, but refuses missing
-  dependencies, disabled services and Qt repairs instead of fixing them silently.
+- `--non-interactive` approves only the named file groups or the six defaults
+  if none are named. It refuses optional setup, missing dependencies, disabled
+  required services and Qt repairs.
 - Home and checkout paths may use letters, numbers, `/`, `_`, `.`, `@`, `+` and `-`; whitespace and shell/Lua metacharacters are refused before installation. This profile uses
   `~/.config`; unset `XDG_CONFIG_HOME` before installing.
 - Destination parent directories must be real directories, not symlinks. The
@@ -57,7 +81,7 @@ and shortcuts use it.
 <details>
 <summary>Optional cursor effects and window overview</summary>
 
-- The installer asks separately about
+- The feature menu offers
   [dynamic cursor effects](https://github.com/VirtCode/hypr-dynamic-cursors) and
   [window overview](https://github.com/yayuuu/hyprland-scroll-overview). It builds
   and enables selected plugins through `hyprpm`, with Modesty's settings.
@@ -454,7 +478,7 @@ The installer and automatic updates use these ranges.
 
 | Runtime | Supported versions |
 | --- | --- |
-| Hyprland | 0.56.x |
+| Hyprland | 0.56.x and 0.57.x |
 | Quickshell | 0.3.1 or newer within 0.3.x |
 | Package variants | Stable and `-git`, checked by actual runtime version; variants are not changed |
 

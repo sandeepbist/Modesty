@@ -17,7 +17,7 @@ spec = importlib.util.spec_from_file_location("installer", ROOT / "install.py")
 installer = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(installer)
 GROUPS = ["desktop", "shell", "apps", "spotify", "wallpapers", "fonts"]
-assert not installer.missing_core(set(installer.CORE)-{'hyprland','quickshell','hyprpm','firefox'}|{'hyprland-git','quickshell-git','hyprpm-git','zen-browser-bin'})
+assert not installer.missing_packages(set(installer.CORE)-{'hyprland','quickshell','hyprpm','firefox'}|{'hyprland-git','quickshell-git','hyprpm-git','zen-browser-bin'})
 
 # These paths enter both Lua strings and shell commands. Refuse before package
 # inspection or file writes, rather than installing commands with altered meaning.
@@ -142,12 +142,72 @@ with tempfile.TemporaryDirectory() as directory:
         installer.install_files(["shell"], False)
         assert saved.read_text() == '{"path":"my-wallpaper.png"}'
 
-with patch("builtins.input", side_effect=["y", "y", "y", "n", "n", "y"]):
-    assert installer.choose_groups() == ["desktop", "shell", "apps", "fonts"]
-with patch("builtins.input", side_effect=["y", "n"]):
-    assert installer.choose_plugins() == ["dynamic-cursors"]
-with patch("builtins.input", side_effect=["n", "y"]):
-    assert installer.choose_plugins() == ["scrolloverview"]
+with contextlib.redirect_stdout(io.StringIO()):
+    with patch("builtins.input", side_effect=["bad", "1, 2, apps fonts 6"]):
+        assert installer.choose_features() == ["desktop", "shell", "apps", "fonts"]
+    with patch("builtins.input", return_value=""):
+        assert installer.choose_features() == list(installer.DEFAULT_FEATURES)
+    with patch("builtins.input", return_value="q"):
+        assert installer.choose_features() == []
+assert installer.parse_features(["default,scrolloverview", "dynamic-cursors"]) == [
+    *installer.DEFAULT_FEATURES, "dynamic-cursors", "scrolloverview"]
+assert not {"discord", "obsidian", "python-websockets"} & set(installer.CORE)
+
+with contextlib.redirect_stdout(io.StringIO()), patch.object(installer, "installed_packages") as packages:
+    assert installer.prepare_packages(["fonts", "wallpapers", "spotify"], False, True)
+    packages.assert_not_called()
+
+with (
+    patch.object(installer, "installed_packages", side_effect=[set(), {"discord", "obsidian"}]),
+    patch.object(installer, "run") as command, patch("builtins.input", return_value="y"),
+    contextlib.redirect_stdout(io.StringIO()),
+):
+    assert installer.prepare_packages(["discord", "obsidian"], False, False)
+    command.assert_called_once_with("sudo", "pacman", "-Syu", "--needed", "discord", "obsidian")
+
+with (
+    patch.object(installer.shutil, "which", return_value="/usr/bin/paru"),
+    patch.object(installer, "installed_packages", side_effect=[
+        set(installer.CORE) - {"firefox", "pavucontrol"},
+        set(installer.CORE) - {"firefox", "pavucontrol"} | {"zen-browser-bin", "pwvucontrol"},
+    ]),
+    patch.object(installer, "run") as command, patch("builtins.input", return_value="y"),
+    contextlib.redirect_stdout(io.StringIO()),
+):
+    assert installer.prepare_packages(["desktop", "zen", "pwvucontrol"], False, False)
+    command.assert_called_once_with("/usr/bin/paru", "-S", "--needed", "zen-browser-bin", "pwvucontrol")
+
+with (
+    patch.object(installer.os, "geteuid", return_value=1000),
+    patch.object(sys, "argv", ["install.py", "--features", "gemini-live,openai-live", "window-control", "--dry-run"]),
+    patch.object(installer.shutil, "which", return_value="/usr/bin/tool"),
+    patch.object(installer, "installed_packages", return_value=set()),
+    patch.object(installer, "missing_services") as services, patch.object(installer, "run") as command,
+    patch.object(installer, "install_files") as files, patch("builtins.input") as prompt,
+    contextlib.redirect_stdout(io.StringIO()) as output,
+):
+    installer.main()
+    plan = output.getvalue()
+    for name in ("WebRTC", "pipewire-audio", "python-websockets", "at-spi2-core", "wtype", "wayland-protocols"):
+        assert name in plan, name
+    assert plan.count("pipewire-audio") == 1 and "hyprland" not in plan and "Moonshine" not in plan
+    for operation in (services, command, files, prompt):
+        operation.assert_not_called()
+
+with (
+    patch.object(installer.os, "geteuid", return_value=1000),
+    patch.object(sys, "argv", ["install.py", "--features", "openai-live"]),
+    patch.object(installer.shutil, "which", return_value="/usr/bin/tool"),
+    patch.object(installer, "installed_packages", return_value=set(installer.CORE)),
+    patch.object(installer, "install_files") as files, patch.object(installer, "run") as command,
+    patch("builtins.input", side_effect=["n", "y"]), contextlib.redirect_stdout(io.StringIO()),
+):
+    installer.main()
+    command.assert_not_called()
+    installer.main()
+    command.assert_called_once_with("python3", str(ROOT / "scripts/luma-live.py"), "--install-openai")
+    files.assert_not_called()
+print("PASS selected dependencies, alternative apps, mixed voice preview and separate WebRTC consent")
 
 # Match actual hyprpm output, including a failed build before an enabled plugin.
 output = "Repository cursors:\n  │ Plugin dynamic-cursors\n  └─ enabled: Plugin failed to build\nRepository overview:\n  │ Plugin scrolloverview\n  └─ enabled: \x1b[32mtrue\x1b[0m\n"
@@ -268,7 +328,7 @@ print('PASS declined/default-no voice, AUR and plugin approvals run no commands;
 for missing_package in (True, False):
     with tempfile.TemporaryDirectory() as directory,contextlib.redirect_stdout(io.StringIO()):
         home=Path(directory)
-        packages=set(installer.CORE+installer.EXTRAS)-({'foot'} if missing_package else set())
+        packages=set(installer.CORE)-({'foot'} if missing_package else set())
         with (
             patch.object(installer,'HOME',home),patch.object(installer,'CONFIG',home/'.config'),patch.object(installer,'STATE',home/'.local/state'),
             patch.object(installer.os,'geteuid',return_value=1000),patch.object(sys,'argv',['install.py']),
@@ -343,9 +403,9 @@ for interactive in (False, True):
             patch.object(installer,'HOME',home),patch.object(installer,'CONFIG',home/'.config'),patch.object(installer,'STATE',state),
             patch.object(installer.os,'geteuid',return_value=1000),patch.object(installer.shutil,'which',return_value='/usr/bin/tool'),
             patch.object(sys,'argv',['install.py']+([] if interactive else ['--non-interactive'])),
-            patch.object(installer,'installed_packages',return_value=set(installer.CORE+installer.EXTRAS)),
+            patch.object(installer,'installed_packages',return_value=set(installer.CORE)),
             patch.object(installer.importlib.util,'find_spec',return_value=True),patch.object(installer,'missing_services',return_value=[]),
-            patch.object(installer,'choose_groups',return_value=['apps']),patch.object(installer,'choose_terminal_effects',return_value=False) as choice,
+            patch.object(installer,'choose_features',return_value=['apps']),patch.object(installer,'choose_terminal_effects',return_value=False) as choice,
             patch.object(installer,'install_voice'),patch.object(installer.compatibility,'require'),
             patch.object(installer.importlib.util,'spec_from_file_location',return_value=fake_spec),
             patch.object(installer.importlib.util,'module_from_spec',return_value=SimpleNamespace(validate_shell=Mock())),
@@ -355,7 +415,7 @@ for interactive in (False, True):
         assert not (home/'.config/kitty/modesty.conf').exists()
         assert not (home/'.config/fish/functions/modesty-terminal.fish').exists()
         assert (home/'.config/fish/conf.d/modesty-terminal.fish').exists()
-        if not interactive: choice.assert_not_called()
+        choice.assert_not_called()
         assert not any(call.args[0] == 'sudo' for call in command.call_args_list)
 print('PASS optional effects default-no/decline, separate package approval/failure/unsupported, final file approval, setup-only and noninteractive exclusion')
 

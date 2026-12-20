@@ -74,6 +74,8 @@ def installed(argv):
 
 with patch.object(compatibility, 'capture', side_effect=installed), patch.object(compatibility.shutil, 'which', return_value='/usr/bin/tool'), patch.dict(compatibility.os.environ, {'HYPRLAND_INSTANCE_SIGNATURE': ''}), patch.object(compatibility.importlib.util, 'find_spec', return_value=True):
     assert compatibility.require(ROOT)['ok']
+    with patch.object(compatibility, 'capture', side_effect=lambda argv: 'Hyprland 0.57.2' if argv[0]=='Hyprland' else installed(argv)):
+        assert compatibility.require(ROOT)['versions']['hyprland'] == '0.57.2'
     def mixed(argv):
         if argv[-1] == 'qt6-declarative': return 'qt6-declarative 6.10.2-1'
         return installed(argv)
@@ -263,8 +265,8 @@ with tempfile.TemporaryDirectory(prefix='modesty-update-check-') as directory, c
 print('PASS real Git fetch/apply/rollback, locks, dirty/fork/branch/divergence guards, staged tampering, CI gate, locked session, failed validation/startup and partial-write recovery')
 
 def newer_hyprland(argv):
-    if argv[0] == 'Hyprland': return 'Hyprland 0.57.0 at commit fixture'
-    if argv[0] == 'hyprctl': return json.dumps({'version':'0.57.0','commit':'fixture'})
+    if argv[0] == 'Hyprland': return 'Hyprland 0.58.0 at commit fixture'
+    if argv[0] == 'hyprctl': return json.dumps({'version':'0.58.0','commit':'fixture'})
     return installed(argv)
 
 control = MagicMock(unsafe=True)
@@ -279,7 +281,7 @@ with (patch.object(updates, 'ROOT', ROOT),
     rejected(lambda: compatibility.require(ROOT), 'supported range')
     for command, output, fragment in (
         ('quickshell', 'Quickshell 0.3.1 COMPATIBILITY WARNING: built against Qt 6.10', 'Qt mismatch'),
-        ('hyprctl', json.dumps({'version':'0.57.0','commit':'different'}), 'Running Hyprland differs'),
+        ('hyprctl', json.dumps({'version':'0.58.0','commit':'different'}), 'Running Hyprland differs'),
         ('Hyprland', 'Hyprland 0.55.0', 'supported range'),
     ):
         with patch.object(compatibility, 'capture', side_effect=lambda argv: output if argv[0]==command else newer_hyprland(argv)):
@@ -290,7 +292,7 @@ with (patch.object(updates, 'ROOT', ROOT),
     busy.assert_called_once()
     control.restart.assert_called_once()
     report = saved.call_args_list[0].kwargs['compatibility']
-    assert report['ok'] and report['versions']['hyprland'] == '0.57.0'
-    assert any('Automatic updates' in warning and '0.57.0' in warning for warning in report['warnings'])
+    assert report['ok'] and report['versions']['hyprland'] == '0.58.0'
+    assert any('Automatic updates' in warning and '0.58.0' in warning for warning in report['warnings'])
     assert saved.call_args.kwargs['error'] == ''
 print('PASS reload on newer Hyprland, strict update range, and retained Qt and compositor guards')

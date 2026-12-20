@@ -70,7 +70,7 @@ assert(shell and clipboard,'Startup lost shell or clipboard')
     for name in ('realpath', 'dirname'):
         (binaries / name).symlink_to(shutil.which(name))
     bootstrap_env = dict(env, PATH=str(binaries), MODESTY_BOOTSTRAP_MARKER=str(marker))
-    for answers, flags in (('n\n', []), ('\n', []), ('', []), ('', ['--dry-run']), ('', ['--non-interactive'])):
+    for answers, flags in (('n\n', []), ('\n', []), ('', []), ('', ['--dry-run']), ('', ['--non-interactive']), ('yes\n', ['--list-features']), ('yes\n', ['--help'])):
         result = subprocess.run(['/bin/bash', str(ROOT / 'install.sh'), *flags], env=bootstrap_env, input=answers, capture_output=True, text=True, timeout=5)
         assert result.returncode != 0 and not marker.exists(), result.stdout + result.stderr
     subprocess.run(['/bin/bash', str(ROOT / 'install.sh')], env=bootstrap_env, input='yes\n', capture_output=True, text=True, timeout=5)

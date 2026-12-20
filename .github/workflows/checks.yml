@@ -71,7 +71,7 @@ jobs:
         run: |
           cat > "$RUNNER_TEMP/modesty-arch-check.sh" <<'CHECK'
             set -euo pipefail
-            # Keep the complete package set within runtime-requirements.json's Hyprland 0.56 range.
+            # Exercise the oldest supported Hyprland series (0.56).
             printf '%s\n' 'Server = https://archive.archlinux.org/repos/2026/10/27/$repo/os/$arch' > /etc/pacman.d/mirrorlist
             # The archive can pause for over 10 seconds between bytes. The job still has a 45-minute limit.
             sed -i '/^\[options\]$/a DisableDownloadTimeout' /etc/pacman.conf
@@ -79,7 +79,7 @@ jobs:
             # Install the installer's actual required set so packaging omissions
             # fail here, before a user's first login. Optional AUR apps stay out.
             mapfile -t desktop_packages < <(python3 -c 'import install; print("\n".join(install.CORE))')
-            pacman -S --noconfirm --needed "${desktop_packages[@]}" kitty
+            pacman -S --noconfirm --needed "${desktop_packages[@]}" kitty python-websockets at-spi2-core
             export XDG_RUNTIME_DIR=$(mktemp -d)
             # A Qt upgrade can precede the repository's Quickshell rebuild.
             # Check a minimal config, then rebuild the same stable package only
