@@ -82,8 +82,11 @@ hl.config({ general = { layout = "scrolling" } })
 if hl.plugin and hl.plugin.scrolloverview then
     hl.config({ plugin = { scrolloverview = {
         scale = 0.5,
-        workspace_gap = 80,
+        workspace_gap = 44,
         gesture_distance = 200,
+        input = { scroll_event_delay = 110 },
+        blur = false,
+        shadow = { enabled = true, range = 48, render_power = 3, color = "rgba(00000088)" },
     } } })
 end
 
@@ -108,15 +111,12 @@ hl.define_submap("scrolloverview", function()
     hl.bind("down", function()
         if hl.plugin and hl.plugin.scrolloverview then hl.plugin.scrolloverview.navigate("down") end
     end)
-    hl.bind("return", function()
-        if hl.plugin and hl.plugin.scrolloverview then
-            hl.plugin.scrolloverview.window("select")
-            hl.plugin.scrolloverview.overview("off")
-        end
-    end)
-    hl.bind("escape", function()
+    -- Closing keeps the highlighted window. window("select") picks the one under the pointer.
+    local function closeOverview()
         if hl.plugin and hl.plugin.scrolloverview then hl.plugin.scrolloverview.overview("off") end
-    end)
+    end
+    hl.bind("return", closeOverview)
+    hl.bind("escape", closeOverview)
 end)
 
 

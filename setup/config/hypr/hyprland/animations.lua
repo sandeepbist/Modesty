@@ -18,7 +18,8 @@ hl.animation({ leaf = "fadeLayersOut", enabled = true, speed = 5, bezier = "stan
 
 hl.animation({ leaf = "windowsIn", enabled = true, speed = 3.6, bezier = "arrive", style = "popin 92%" })
 hl.animation({ leaf = "windowsOut", enabled = true, speed = 3, bezier = "emphasizedAccel" })
-hl.animation({ leaf = "windowsMove", enabled = true, speed = 3.5, bezier = "settle" })
+local windowMove = { leaf = "windowsMove", enabled = true, speed = 3.5, bezier = "settle" }
+hl.animation(windowMove)
 -- Match the full-width travel and release curve of the four-finger swipe.
 hl.animation({ leaf = "workspaces", enabled = true, speed = 5, bezier = "standard", style = "slide" })
 hl.animation({ leaf = "specialWorkspace", enabled = true, speed = 3.4, bezier = "settle", style = "slidefadevert 15%" })
@@ -28,3 +29,35 @@ hl.animation({ leaf = "fadeOut", enabled = true, speed = 6, bezier = "standard" 
 hl.animation({ leaf = "fadePopupsOut", enabled = true, speed = 6, bezier = "standard" })
 hl.animation({ leaf = "fadeDim", enabled = true, speed = 2.4, bezier = "glide" })
 hl.animation({ leaf = "border", enabled = true, speed = 2.4, bezier = "settle" })
+
+-- ScrollOverview animates its zoom with windowsMove, even after leaving the submap.
+if hl.plugin and hl.plugin.scrolloverview then
+    local zoom = { leaf = "windowsMove", enabled = true, speed = 4.5, bezier = "standard" }
+    local previous, closing
+    hl.on("keybinds.submap", function(name)
+        if name == "scrolloverview" then
+            closing = nil
+            if previous then return end
+            previous = {
+                dim_inactive = hl.get_config("decoration.dim_inactive"),
+                dim_strength = hl.get_config("decoration.dim_strength"),
+                blur = { enabled = hl.get_config("decoration.blur.enabled") },
+                shadow = { enabled = hl.get_config("decoration.shadow.enabled") },
+            }
+            hl.animation(zoom)
+            hl.config({ decoration = {
+                dim_inactive = true, dim_strength = 0.19,
+                blur = { enabled = false }, shadow = { enabled = false },
+            } })
+        elseif previous and not closing then
+            local timer
+            timer = hl.timer(function()
+                if closing ~= timer then return end
+                hl.animation(windowMove)
+                hl.config({ decoration = previous })
+                previous, closing = nil, nil
+            end, { type = "oneshot", timeout = hl.get_config("animations.enabled") and zoom.speed * 100 or 1 })
+            closing = timer
+        end
+    end)
+end

@@ -49,6 +49,53 @@ for _,command in ipairs(commands) do
   if command:find('cliphist store') then clipboard=true end
 end
 assert(shell and clipboard,'Startup lost shell or clipboard')
+
+local move, workspace, timer
+local deco = {dim_inactive=false, dim_strength=0.31, blur={enabled=true}, shadow={enabled=false}}
+local animations = true
+hl.plugin = {scrolloverview={}}
+hl.curve = function() end
+hl.animation = function(a)
+  if a.leaf == 'windowsMove' then move = a end
+  if a.leaf == 'workspaces' then workspace = a end
+end
+hl.get_config = function(key)
+  local config = {decoration=deco, animations={enabled=animations}}
+  for part in key:gmatch('[^.]+') do config = config[part] end
+  return config
+end
+hl.config = function(c) deco = c.decoration or deco end
+hl.timer = function(callback, opts)
+  assert(opts.type == 'oneshot')
+  timer = {fire=callback, timeout=opts.timeout}
+  return timer
+end
+assert(loadfile(root .. '/setup/config/hypr/hyprland/animations.lua'))()
+local change = assert(callbacks['keybinds.submap'])
+local normal, swipe = move, workspace
+change('scrolloverview')
+local zoom = move
+assert(zoom.bezier == swipe.bezier and workspace == swipe)
+assert(deco.dim_inactive and not deco.blur.enabled and not deco.shadow.enabled)
+change('scrolloverview')
+change('default')
+assert(move == zoom and timer.timeout == zoom.speed * 100)
+local stale = timer
+change('scrolloverview')
+change('resize')
+stale.fire()
+assert(move == zoom and not deco.blur.enabled)
+timer.fire()
+assert(move == normal and not deco.dim_inactive and deco.dim_strength == 0.31)
+assert(deco.blur.enabled and not deco.shadow.enabled)
+deco = {dim_inactive=true, dim_strength=0.27, blur={enabled=false}, shadow={enabled=true}}
+animations = false
+change('scrolloverview')
+change('default')
+assert(timer.timeout == 1)
+timer.fire()
+assert(move == normal and deco.dim_inactive and deco.dim_strength == 0.27)
+assert(not deco.blur.enabled and deco.shadow.enabled)
 ''')
     subprocess.run(['lua', str(startup), str(ROOT)], env=env, check=True, timeout=5)
     for value in (str(state), str(folder / "state with # and spaces"), '', None):
