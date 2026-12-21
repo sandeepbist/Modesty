@@ -89,7 +89,7 @@ ShellRoot {
     Loader {id:panel;active:true;sourceComponent:Item {property string text:Audit.Notes.draft.body}}
     IpcHandler {
         target:"audit"
-        function snapshot():string {const n=Audit.Notes;return JSON.stringify({draft:n.draft,items:n.items,dirty:n.dirty,saving:n.saving,error:n.error,loaded:n.loaded,undo:n.undo,exportPath:n.exportPath});}
+        function snapshot():string {const n=Audit.Notes;return JSON.stringify({draft:n.draft,items:n.items,dirty:n.dirty,saving:n.saving,saveState:n.saveState,error:n.error,loaded:n.loaded,undo:n.undo,exportPath:n.exportPath});}
         function edit(title:string,body:string,cursor:int,scroll:int):string {Audit.Notes.edit({title,body},cursor,scroll);return Audit.Notes.activeId;}
         function invalid(kind:string):void {audit.invalidTitle=kind==="title-limit"?"t".repeat(301):kind==="title-nul"?"before\\0after":"Validation";audit.invalidBody=kind==="body-limit"?"x".repeat(1000001):kind==="body-nul"?"before\\0after":"Keep typing through recovery";Audit.Notes.edit({title:audit.invalidTitle,body:audit.invalidBody},5,12);audit.invalidId=Audit.Notes.activeId;}
         function invalidState():string {const n=Audit.Notes,read=n.read(audit.invalidId);return JSON.stringify({draftMatches:n.draft.title===audit.invalidTitle&&n.draft.body===audit.invalidBody,readMatches:read.note?.title===audit.invalidTitle&&read.note?.body===audit.invalidBody,dirty:n.dirty,readDirty:read.dirty,error:n.error});}
@@ -233,9 +233,13 @@ ShellRoot {
             assert call("audit", "choose", lost)
             wait(lambda: not snapshot()["saving"], "Select lost acknowledgement draft")
             call("audit", "retry", raw=True)
-            wait(lambda: snapshot()["draft"]["baseRevision"] == 1 and snapshot()["dirty"]
-                 and snapshot()["saving"], "Only sent generation acknowledged")
-            assert call("notes", "status")["saveState"] != "Saved"
+            def retry_in_progress():
+                state = snapshot()
+                if state["draft"]["baseRevision"] == 1 and state["dirty"] and state["saving"]:
+                    return state
+
+            retry = wait(retry_in_progress, "Only sent generation acknowledged")
+            assert retry["saveState"] != "Saved"
             wait(settled, "Lost create acknowledgement retry")
             assert call("audit", "choose", lost)
             saved = call("notes", "read", lost)["note"]
