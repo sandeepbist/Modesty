@@ -1,14 +1,22 @@
 # Modesty
 
-A Quickshell desktop for Arch Linux and Hyprland. The island expands into a dock
-with workspaces, media, and active timers. Modesty also provides an app launcher,
-wallpaper and theme pickers, and Luma search and assistant.
+A Quickshell desktop for **Arch Linux and Hyprland**. Hold the clock to turn
+three small pills into a dock. Switch workspaces, change tracks, check a timer
+or open the control center without leaving your current window.
 
-**[Install](#install) · [Shortcuts](#shortcuts) · [Screenshots and demos](#screenshots-and-demos) ·
-[AI Accounts](#ai-accounts-in-t3-code) · [Update](#update) · [Uninstall](#uninstall-and-restore) ·
+**[Install](#install) · [Visual tour](SHOWCASE.md) · [Shortcuts](#shortcuts) ·
+[AI Accounts](#codex-accounts) · [Update](#update) · [Uninstall](#uninstall-and-restore) ·
 [Get help](https://github.com/sandeepbist/Modesty/issues/new/choose)**
 
-[![Modesty theme picker with an expanded Alpine Dusk preview and palette swatches](assets/showcase/hero.webp)](#screenshots-and-demos)
+<a href="SHOWCASE.md">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="assets/showcase/controls.webp">
+    <img src="assets/showcase/motion/dock.webp" alt="The island expands into a dock, starts a focus timer and opens the control center" width="840">
+  </picture>
+</a>
+
+[**Watch the desktop tour**](SHOWCASE.md) · [Workspace overview](SHOWCASE.md#desktop) ·
+[Luma and voice](SHOWCASE.md#luma) · [All 25 settings pages](SHOWCASE.md#settings)
 
 ## Install
 
@@ -354,8 +362,10 @@ Set `MODESTY_VOICE_CPU=1` in the shell's environment to force Moonshine.
 | Status pill | Control center |
 | Hold the status pill | Sound settings |
 | Super + Alt + D | Switch between island pills and the dock |
+| Super + Tab | Open the optional ScrollOverview. Use arrow keys to navigate and Enter to keep the highlighted window. |
 | Tap Super | Application launcher |
 | Super + Space | Luma search and assistant |
+| Ctrl + backtick | Start or stop a configured voice session in the pill |
 | Super + comma | Settings |
 | Super + Alt + comma | Themes |
 | Super + Alt + semicolon | Wallpapers |
@@ -539,17 +549,19 @@ It does not undo a separate system upgrade or installer run.
 
 ## Screenshots and demos
 
-| Dock and control center | Themes and wallpapers |
-| --- | --- |
-| [![Dock above the control center, with media and a focus timer](assets/showcase/dock.webp)](assets/showcase/dock.mp4) | [![Wallpaper carousel with a centered mountain preview and dimmed side cards](assets/showcase/wallpapers.webp)](assets/showcase/appearance.mp4) |
-| [Watch the pills become a dock](assets/showcase/dock.mp4) · 9 seconds | [Watch palette changes and wallpaper browsing](assets/showcase/appearance.mp4) · 12 seconds |
+Open a screenshot to see it move. The [full visual tour](SHOWCASE.md) includes
+short MP4s, full-size stills and a playlist for offline viewing.
 
-| Modern lock screen and power menu | Theme settings |
+| [Workspace overview](SHOWCASE.md#desktop) | [Quick Notes](SHOWCASE.md#daily-tools) |
 | --- | --- |
-| [![Translucent lock clock over a mountain wallpaper](assets/showcase/lock.webp)](assets/showcase/lock-power.mp4) | ![Settings page for creating and managing themes](assets/showcase/settings.webp) |
-| [Watch the lock transition and a cancelled reboot hold](assets/showcase/lock-power.mp4) · 9 seconds | Save palettes from wallpapers or generated color schemes. |
+| [![Three workspaces with Settings, Kitty and the installer](assets/showcase/overview.webp)](assets/showcase/motion/overview.webp) | [![Pinned notes beside a Markdown field journal](assets/showcase/library.webp)](assets/showcase/motion/notes.webp) |
+| **[Luma](SHOWCASE.md#luma)** | **[Themes and wallpapers](SHOWCASE.md#appearance)** |
+| [![Luma planning a photo walk in the command canvas](assets/showcase/conversation.webp)](assets/showcase/motion/assistant.webp) | [![A mountain photograph selected in the wallpaper carousel](assets/showcase/wallpapers.webp)](assets/showcase/motion/palette.webp) |
+| **[Lock and power](SHOWCASE.md#security-and-power)** | **[Settings](SHOWCASE.md#settings)** |
+| [![Translucent clock on the modern lock screen](assets/showcase/modern-lock.webp)](assets/showcase/motion/locks.webp) | [![Editing the control center grid](assets/showcase/set-controls.webp)](assets/showcase/motion/customize.webp) |
 
-Recorded from Modesty's native preview with sample media and devices. [Wallpaper photography credits](THIRD_PARTY.md#showcase-photography).
+The recordings use sample data and simulated service responses.
+[Artwork and photography credits](THIRD_PARTY.md#showcase-photography).
 
 ## Customize
 

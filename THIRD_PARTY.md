@@ -31,10 +31,11 @@ third-party copyrighted material have separate restrictions.
 
 ### Showcase photography
 
-The README screenshots and demos use mountain photography from the maintainer's
-wallpaper collection and the photographer's Unsplash gallery. The photos appear
-as backgrounds and thumbnails in the shell preview. They retain their
-original terms and are separate from the installer wallpapers.
+The README and [visual tour](SHOWCASE.md) use mountain photography from the
+maintainer's wallpaper collection and the photographer's Unsplash gallery.
+The photos appear as backgrounds, thumbnails and sample images in the desktop
+recordings. They retain their original terms and are separate from the installer
+wallpapers. The terminal and wallpaper demos also show the NASA imagery credited above.
 [Daniel Leone on Unsplash](https://unsplash.com/@danielleone) · [Unsplash License](https://unsplash.com/license).
 
 Do not add downloaded images without recording their source and redistribution

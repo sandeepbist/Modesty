@@ -7,6 +7,8 @@ Entries are prepared before publishing. GitHub Releases records which versions h
 
 ### Added
 
+- A [visual tour](SHOWCASE.md) covers the desktop, island, Luma and every Settings page with screenshots, inline previews and an offline MP4 playlist.
+- The island handles GNOME Keyring requests alongside Polkit. Fish users can choose `pill-sudo` for a graphical sudo prompt.
 - The installer lets you choose features by name or number, preview a selection and add individual components later. Hyprland 0.57.x joins the supported versions.
 - Luma can listen continuously in the island, use optional live voice providers and operate window controls with permission.
 - AI Accounts shows Codex quotas and reset times. With T3 Code running, it can add accounts, switch compatible threads, and optionally switch accounts based on quota.
@@ -19,6 +21,7 @@ Entries are prepared before publishing. GitHub Releases records which versions h
 
 ### Fixed
 
+- ScrollOverview uses a lighter transition and keeps the keyboard selection when you press Enter, even when the pointer rests on another window.
 - Unreadable wallpapers cannot become active. If an image fails to load on screen, the last visible wallpaper stays in place.
 - The wallpaper picker rebuilds missing thumbnails and previews from the source image.
 - Settings updates require the latest push runs of Checks and CodeQL to pass for the selected commit. The updater checks again before restarting the shell.
