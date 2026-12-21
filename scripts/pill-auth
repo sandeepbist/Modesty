@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+umask 077
+export PATH=/usr/bin:/bin
+src="$(dirname "$0")/pill-auth.c"
+dir="${XDG_RUNTIME_DIR:?}/modesty-auth"
+mkdir -p "$dir"
+bin="$dir/agent"
+if [ ! -x "$bin" ] || [ "$src" -nt "$bin" ]; then
+    tmp=$(mktemp "$dir/build.XXXXXXXX")
+    trap 'rm -f "$tmp"' EXIT
+    cc -O2 -Wall -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong \
+        -Wl,-z,relro,-z,now -o "$tmp" "$src" $(pkg-config --cflags --libs gcr-base-3 libsystemd json-glib-1.0)
+    chmod 700 "$tmp"
+    mv -f "$tmp" "$bin"
+fi
+exec "$bin" --agent

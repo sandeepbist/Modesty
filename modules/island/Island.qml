@@ -20,7 +20,14 @@ PanelWindow {
             && /^flameshot$/i.test(c.title || "") && c.mapped !== false;
     })
     readonly property bool hiddenByFullscreen: captureActive || (fullscreen && !IslandState.menuOpen && !Tray.open && !IslandState.voiceStop)
-    onCaptureActiveChanged: if(captureActive&&Voice.handsFree)Voice.cancel()
+    onCaptureActiveChanged: {
+        if (captureActive && Voice.handsFree) Voice.cancel();
+        if (captureActive && Authorization.active) Authorization.cancel();
+    }
+    Connections {
+        target: Authorization
+        function onActiveChanged() { if (root.captureActive && Authorization.active) Authorization.cancel(); }
+    }
     Connections {target:Voice;function onHandsFreeChanged(){if(Voice.handsFree&&root.captureActive)Voice.cancel();}}
     readonly property bool sessionBlocked: Session.locked || Session.secure
     readonly property bool preparingUnlock: Session.unlocking === true && Preferences.lockScreenStyle === "modern"
@@ -38,7 +45,8 @@ PanelWindow {
     color: "transparent"
     WlrLayershell.namespace: "modesty-island"
     WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: IslandState.menuOpen && inputAllowed ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: !IslandState.menuOpen || !inputAllowed ? WlrKeyboardFocus.None
+        : IslandState.menu === "authentication" && Authorization.active ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.OnDemand
 
     anchors {
         top: true

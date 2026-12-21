@@ -56,7 +56,7 @@ ShellRoot {
         function geometry(): string { return JSON.stringify(Object.assign(island.surface.diagnostics(), {fullscreen:island.fullscreen,hiddenByFullscreen:island.hiddenByFullscreen})); }
         function tray(index: int): void { if(Tray.items[index])Tray.show(Tray.items[index]); }
         function status(): string { return IslandState.state; }
-        function health(): string { return JSON.stringify({ preview: SystemInfo.preview, compatibility: Quickshell.env("MODESTY_COMPAT") === "1", lockStateSource: "native", locked: Session.isLocked(), secure: Session.secure, authenticationVerified: Session.authenticationVerified, policyAgent: Authorization.registered, wifiAvailable: Wireless.available, bluetoothAvailable: Radio.available, error: SystemInfo.error }); }
+        function health(): string { return JSON.stringify({ preview: SystemInfo.preview, compatibility: Quickshell.env("MODESTY_COMPAT") === "1", lockStateSource: "native", locked: Session.isLocked(), secure: Session.secure, authenticationVerified: Session.authenticationVerified, policyAgent: Authorization.registered, keyringAgent: Authorization.keyringReady, wifiAvailable: Wireless.available, bluetoothAvailable: Radio.available, error: SystemInfo.error }); }
     }
     IpcHandler {
         target: "canvas"

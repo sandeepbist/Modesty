@@ -46,6 +46,7 @@ Singleton {
     }
     function openMenu(name: string): void {
         if(Session.isLocked())return;
+        if(name==="authentication" && !SystemInfo.preview && !Authorization.active)return;
         if (name === "aiaccounts") {
             if (Recorder.selecting || CanvasState.privateSession) return;
             CanvasState.close();

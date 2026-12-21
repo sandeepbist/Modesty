@@ -30,7 +30,7 @@ DESKTOP_PACKAGES = """
     fuzzel cliphist wl-clipboard slurp grim wayland wayland-protocols wf-recorder
     gpu-screen-recorder ffmpeg playerctl cava polkit-gnome python-dbus python-gobject
     python-pillow qt6-wayland qt6-imageformats qt6-multimedia xdg-desktop-portal-hyprland
-    gnome-keyring trash-cli jq thunar xdg-utils poppler ttf-material-symbols-variable
+    gnome-keyring gcr json-glib trash-cli jq thunar xdg-utils poppler ttf-material-symbols-variable
     ttf-jetbrains-mono-nerd noto-fonts-emoji git base-devel btop
     libqalculate lm_sensors ripgrep chafa hyprpicker libnotify wtype bubblewrap
     firefox pavucontrol adwaita-cursors adwaita-icon-theme upower xdg-desktop-portal-gtk

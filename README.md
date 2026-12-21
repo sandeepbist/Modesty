@@ -102,6 +102,23 @@ python3 install.py --finish-plugins
 </details>
 
 <details>
+<summary>Password prompts in the pill</summary>
+
+Modesty handles Polkit and GNOME Keyring prompts while the desktop is unlocked.
+Open the info button for request details. GNOME Keyring may omit the app that
+triggered an unlock. Cancel unexpected requests with **Esc**.
+
+In Fish, use `pill-sudo <command>` for sudo's graphical password prompt.
+Ordinary `sudo` still uses the terminal. Login, screen unlock and passwords
+inside apps and websites stay with their own interfaces.
+
+The shell builds its GNOME prompt helper in the user's runtime directory with
+`base-devel`, `gcr`, `systemd-libs` and `json-glib`. When Modesty releases the
+system prompt service, GNOME can activate its usual prompter again.
+
+</details>
+
+<details>
 <summary>Voice in the pill, provider settings and privacy</summary>
 
 Open **Settings → Luma → Voice** to choose how the pill listens. Cloud features and hands-free window control
